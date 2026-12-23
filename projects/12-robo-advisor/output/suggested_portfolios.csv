@@ -1,0 +1,5 @@
+client_id,name,age,goal,time_horizon_years,raw_risk_score,effective_risk_score,tier,equity_pct,fixed_income_pct,gold_pct,wt_US_EQUITY,wt_INTL_EQUITY,wt_CORP_BOND,wt_US_TREASURY,wt_GOLD,expected_return_pct,volatility_pct,sharpe_ratio
+CLI-001,Maya,28,retirement,35.0,9.0,10.0,AGGRESSIVE_GROWTH,94.78,0.0,5.22,60.0,34.78,0.0,0.0,5.22,9.1,14.39,0.4238
+CLI-002,Rohan,42,education,10.0,6.0,6.0,BALANCED,46.34,41.66,12.0,33.01,13.33,30.0,11.66,12.0,7.12,8.22,0.5008
+CLI-003,Elena,68,income,12.0,4.0,1.75,CONSERVATIVE,12.25,83.17,4.58,8.46,3.8,15.0,68.17,4.58,4.94,4.59,0.4234
+CLI-004,David,34,house_down_payment,2.0,8.5,2.5,CONSERVATIVE,13.6,81.15,5.24,9.45,4.15,15.0,66.15,5.24,5.03,4.61,0.44

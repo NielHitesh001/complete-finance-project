@@ -1,0 +1,38 @@
+{
+  "data_type": "SYNTHETIC_SAMPLE",
+  "description": "Clearly-labeled synthetic wealth-client profiles spanning aggressive retirement, balanced education, conservative income, and short-horizon down-payment protection.",
+  "clients": [
+    {
+      "client_id": "CLI-001",
+      "name": "Maya",
+      "age": 28,
+      "goal": "retirement",
+      "time_horizon_years": 35,
+      "risk_score": 9.0
+    },
+    {
+      "client_id": "CLI-002",
+      "name": "Rohan",
+      "age": 42,
+      "goal": "education",
+      "time_horizon_years": 10,
+      "risk_score": 6.0
+    },
+    {
+      "client_id": "CLI-003",
+      "name": "Elena",
+      "age": 68,
+      "goal": "income",
+      "time_horizon_years": 12,
+      "risk_score": 4.0
+    },
+    {
+      "client_id": "CLI-004",
+      "name": "David",
+      "age": 34,
+      "goal": "house_down_payment",
+      "time_horizon_years": 2,
+      "risk_score": 8.5
+    }
+  ]
+}
