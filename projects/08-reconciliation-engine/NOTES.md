@@ -41,3 +41,19 @@ Finally, **Overall Match Rate** equals:
 $$\text{Match Rate} = \frac{\text{Matched Trades}}{\text{Matched Trades} + \text{Total Breaks}}$$
 which guarantees every matched item and every break (including duplicates and
 orphans) is accounted for cleanly.
+
+## 4. Validation and comparison decisions
+
+Both inputs must be nonempty. The first row for each key is the primary
+record. Later rows produce duplicate breaks even when they match exactly.
+Processing follows the supplied file order and uses no random numbers.
+Dates must be valid and settlement cannot precede execution. A malformed
+row is rejected with its index.
+
+When currency agrees, subtract the difference in gross trade amounts
+(quantity times price) from the reported net difference. A residual
+outside tolerance signals a separate net-amount break. When currencies
+differ, list the fields and avoid inferring a fee difference without
+conversion data. The model compares records and does not move assets or cash.
+Decimal comparisons use a fixed context. Amounts accept up to 100 whole
+and 40 fractional digits.

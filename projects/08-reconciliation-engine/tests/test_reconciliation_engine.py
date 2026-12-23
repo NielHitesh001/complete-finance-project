@@ -90,11 +90,23 @@ def test_missing_records_and_duplicate_key_detection() -> None:
     [
         ({"side": "SELL"}, BreakType.SIDE_OR_INSTRUMENT_MISMATCH, "side"),
         ({"symbol": "MSFT"}, BreakType.SIDE_OR_INSTRUMENT_MISMATCH, "symbol"),
-        ({"quantity": 120, "net_amount": "12000.00"}, BreakType.QUANTITY_MISMATCH, "quantity,net_amount"),
-        ({"price": Decimal("101.00"), "net_amount": "10100.00"}, BreakType.PRICE_MISMATCH, "price,net_amount"),
+        (
+            {"quantity": 120, "net_amount": "12000.00"},
+            BreakType.QUANTITY_MISMATCH,
+            "quantity,net_amount",
+        ),
+        (
+            {"price": Decimal("101.00"), "net_amount": "10100.00"},
+            BreakType.PRICE_MISMATCH,
+            "price,net_amount",
+        ),
         ({"net_amount": "10015.00"}, BreakType.NET_AMOUNT_MISMATCH, "net_amount"),
         ({"settlement_date": "2026-12-28"}, BreakType.SETTLEMENT_DATE_MISMATCH, "settlement_date"),
-        ({"quantity": 120, "price": Decimal("105.00"), "net_amount": "12600.00"}, BreakType.MULTIPLE_FIELD_MISMATCH, "quantity,price,net_amount"),
+        (
+            {"quantity": 120, "price": Decimal("105.00"), "net_amount": "12600.00"},
+            BreakType.MULTIPLE_FIELD_MISMATCH,
+            "quantity,price,net_amount",
+        ),
     ],
 )
 def test_root_cause_break_classification(
@@ -163,3 +175,49 @@ def test_sample_files_end_to_end() -> None:
         "SETTLEMENT_DATE_MISMATCH": 1,
         "SIDE_OR_INSTRUMENT_MISMATCH": 1,
     }
+
+
+def test_exact_thresholds_and_economic_residual():
+    base = _make_trade()
+    within = replace(base, price=Decimal("100.0001"), net_amount=Decimal("10000.01"))
+    assert reconcile_trades([base], [within]).match_rate == 1
+    changed = replace(base, quantity=120, net_amount=Decimal("12000.02"))
+    (mismatch,) = reconcile_trades([base], [changed]).breaks
+    assert mismatch.break_type == "MULTIPLE_FIELD_MISMATCH"
+    assert mismatch.amount_diff == "-2000.02"
+
+
+def test_asymmetric_file_match_rates_count_duplicates_as_breaks():
+    both = _make_trade()
+    result = reconcile_trades([both, both, _make_trade("INTERNAL")], [both])
+    assert (result.matched_count, result.break_count, result.total_reconciled_items) == (1, 2, 3)
+    assert result.internal_match_rate == result.match_rate == pytest.approx(1 / 3)
+    assert result.custodian_match_rate == 1
+
+
+def test_precision_independent_of_caller_context():
+    from decimal import localcontext
+
+    base = _make_trade(price="9007199254740993.1234")
+    other = replace(base, price=Decimal("9007199254740993.1236"))
+    with localcontext() as ctx:
+        ctx.prec = 5
+        assert reconcile_trades([base], [other]).breaks[0].break_type == "PRICE_MISMATCH"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"trade_date": "2026-02-30"},
+        {"settlement_date": "2026-12-22"},
+        {"account": ""},
+        {"currency": "12X"},
+        {"quantity": True},
+        {"price": Decimal("NaN")},
+        {"net_amount": Decimal("0")},
+    ],
+)
+def test_reject_invalid_programmatic_trades(changes):
+    base = _make_trade()
+    with pytest.raises(ValueError, match="Internal row 1"):
+        reconcile_trades([replace(base, **changes)], [base])

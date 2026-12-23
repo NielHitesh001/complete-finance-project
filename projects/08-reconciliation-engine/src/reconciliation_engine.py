@@ -13,7 +13,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 import csv
 from dataclasses import asdict, dataclass
-from decimal import Decimal, InvalidOperation
+from datetime import date
+from decimal import Context, Decimal, InvalidOperation, localcontext
 from enum import Enum
 from pathlib import Path
 from typing import Sequence
@@ -119,13 +120,9 @@ def _parse_positive_decimal(raw: str, field_name: str, row_num: int) -> Decimal:
     try:
         dec = Decimal(text)
     except (InvalidOperation, ValueError) as exc:
-        raise ValueError(
-            f"Row {row_num}: invalid decimal for {field_name}: {raw!r}."
-        ) from exc
+        raise ValueError(f"Row {row_num}: invalid decimal for {field_name}: {raw!r}.") from exc
     if not dec.is_finite() or dec <= Decimal("0"):
-        raise ValueError(
-            f"Row {row_num}: {field_name} must be finite and > 0; got {raw!r}."
-        )
+        raise ValueError(f"Row {row_num}: {field_name} must be finite and > 0; got {raw!r}.")
     return dec
 
 
@@ -134,33 +131,83 @@ def _parse_positive_int(raw: str, field_name: str, row_num: int) -> int:
     try:
         val = int(text)
     except ValueError as exc:
-        raise ValueError(
-            f"Row {row_num}: invalid integer for {field_name}: {raw!r}."
-        ) from exc
+        raise ValueError(f"Row {row_num}: invalid integer for {field_name}: {raw!r}.") from exc
     if val <= 0 or str(val) != text:
-        raise ValueError(
-            f"Row {row_num}: {field_name} must be a positive integer; got {raw!r}."
-        )
+        raise ValueError(f"Row {row_num}: {field_name} must be a positive integer; got {raw!r}.")
     return val
+
+
+def _check_decimal(value, field, minimum):
+    if (
+        not isinstance(value, Decimal)
+        or not value.is_finite()
+        or value < minimum
+        or value.adjusted() >= 100
+        or value.as_tuple().exponent < -40
+    ):
+        raise ValueError(f"{field} requires a finite Decimal within supported range.")
+
+
+def _validate_trade(record):
+    if not isinstance(record, TradeRecord):
+        raise ValueError("Expected TradeRecord.")
+    for field in ("trade_id", "account", "symbol"):
+        value = getattr(record, field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field} must be nonempty.")
+    if record.side not in ("BUY", "SELL"):
+        raise ValueError("side must be BUY or SELL.")
+    if (
+        not isinstance(record.currency, str)
+        or len(record.currency) != 3
+        or not record.currency.isascii()
+        or not record.currency.isalpha()
+    ):
+        raise ValueError("currency must be a three-letter code.")
+    for field in ("quantity", "row_number"):
+        v = getattr(record, field)
+        if type(v) is not int or not 0 < v < 10**100:
+            raise ValueError(f"{field} must be a positive integer of at most 100 digits.")
+    for field in ("price", "net_amount"):
+        v = getattr(record, field)
+        _check_decimal(v, field, Decimal(0))
+        if v == 0:
+            raise ValueError(f"{field} must be positive.")
+    dates = []
+    for field in ("trade_date", "settlement_date"):
+        value = getattr(record, field)
+        try:
+            parsed = date.fromisoformat(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{field} must be a valid YYYY-MM-DD date.") from exc
+        if value != parsed.isoformat():
+            raise ValueError(f"{field} must use YYYY-MM-DD.")
+        dates.append(parsed)
+    if dates[1] < dates[0]:
+        raise ValueError("Settlement date precedes trade date.")
 
 
 def load_trades_csv(csv_path: str | Path) -> list[TradeRecord]:
     """Load and validate post-trade records from a CSV file."""
+    if not isinstance(csv_path, (str, Path)) or not str(csv_path).strip():
+        raise ValueError("Expected a nonempty trade CSV path.")
     path = Path(csv_path)
     if not path.exists():
         raise FileNotFoundError(f"Trade file not found: {path}")
 
     records: list[TradeRecord] = []
-    with path.open("r", encoding="utf-8", newline="") as handle:
-        reader = csv.DictReader(handle)
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle, strict=True)
         if reader.fieldnames is None:
             raise ValueError(f"Trade CSV file has no header row: {path}")
+        if len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValueError(f"Duplicate trade CSV column in {path}.")
         missing = [col for col in REQUIRED_TRADE_COLUMNS if col not in reader.fieldnames]
         if missing:
-            raise ValueError(
-                f"Trade CSV {path} missing required column(s): {missing}."
-            )
+            raise ValueError(f"Trade CSV {path} missing required column(s): {missing}.")
         for row_num, row in enumerate(reader, start=1):
+            if None in row or None in row.values():
+                raise ValueError(f"Malformed row {row_num} in {path}.")
             trade_id = (row["trade_id"] or "").strip().upper()
             if not trade_id:
                 raise ValueError(f"Row {row_num} in {path}: blank trade_id.")
@@ -191,6 +238,10 @@ def load_trades_csv(csv_path: str | Path) -> list[TradeRecord]:
                     row_number=row_num,
                 )
             )
+            try:
+                _validate_trade(records[-1])
+            except ValueError as exc:
+                raise ValueError(f"Row {row_num} in {path}: {exc}") from exc
 
     if not records:
         raise ValueError(f"Trade CSV file contains no data rows: {path}")
@@ -247,6 +298,15 @@ def _classify_field_break(
         int_vals.append(f"net={internal.net_amount:.2f}")
         cus_vals.append(f"net={custodian.net_amount:.2f}")
 
+    if "net_amount" in fields:
+        same_currency = internal.currency == custodian.currency
+        if same_currency:
+            gross_diff = internal.quantity * internal.price - custodian.quantity * custodian.price
+            if abs(net_diff - gross_diff) > amount_tolerance:
+                root_causes.add("net_amount")
+        # For different currencies the size of an independent fee difference
+        # cannot be inferred. Both observed fields remain in the report.
+
     if not fields:
         return None
 
@@ -276,10 +336,24 @@ def reconcile_trades(
     amount_tolerance: Decimal = Decimal("0.01"),
 ) -> ReconciliationResult:
     """Reconcile internal vs. custodian trades on ``trade_id`` and classify breaks."""
-    if not internal_trades or not custodian_trades:
-        raise ValueError("Both internal_trades and custodian_trades must be non-empty.")
-    if price_tolerance < Decimal("0") or amount_tolerance < Decimal("0"):
-        raise ValueError("Tolerances must be non-negative Decimals.")
+    for label, records in (("Internal", internal_trades), ("Custodian", custodian_trades)):
+        if not isinstance(records, Sequence) or isinstance(records, (str, bytes)) or not records:
+            raise ValueError(f"{label} trades must be a nonempty sequence.")
+        for i, record in enumerate(records, 1):
+            try:
+                _validate_trade(record)
+            except ValueError as exc:
+                raise ValueError(f"{label} row {i}: {exc}") from exc
+    for tolerance, label in (
+        (price_tolerance, "price_tolerance"),
+        (amount_tolerance, "amount_tolerance"),
+    ):
+        _check_decimal(tolerance, label, Decimal(0))
+    with localcontext(Context(prec=256)):
+        return _reconcile(internal_trades, custodian_trades, price_tolerance, amount_tolerance)
+
+
+def _reconcile(internal_trades, custodian_trades, price_tolerance, amount_tolerance):
 
     int_by_id: dict[str, list[TradeRecord]] = defaultdict(list)
     cus_by_id: dict[str, list[TradeRecord]] = defaultdict(list)
@@ -419,6 +493,8 @@ def reconcile_trades(
 
 
 def format_match_summary(result: ReconciliationResult) -> str:
+    if not isinstance(result, ReconciliationResult):
+        raise ValueError("Expected ReconciliationResult.")
     lines = [
         f"Internal records    : {result.total_internal_records}",
         f"Custodian records   : {result.total_custodian_records}",
@@ -437,6 +513,8 @@ def format_match_summary(result: ReconciliationResult) -> str:
 
 
 def format_break_table(result: ReconciliationResult) -> str:
+    if not isinstance(result, ReconciliationResult):
+        raise ValueError("Expected ReconciliationResult.")
     if not result.breaks:
         return "(no breaks — 100% matched)"
     header = (

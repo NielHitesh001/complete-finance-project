@@ -41,7 +41,7 @@ reconciliation match rates.
   `TRD-20261223-012`). No real broker, custodian, or fund trade records are
   used.
 
-## Outputs
+## Output
 
 Running `python src/run.py` prints both reports and writes:
 

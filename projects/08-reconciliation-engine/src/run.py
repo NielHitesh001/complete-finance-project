@@ -9,19 +9,20 @@ from __future__ import annotations
 
 import argparse
 import csv
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import json
+import logging
 from pathlib import Path
 from typing import Mapping, Sequence
 
-try:
-    from src.reconciliation_engine import (
+if __package__:
+    from .reconciliation_engine import (
         format_break_table,
         format_match_summary,
         load_trades_csv,
         reconcile_trades,
     )
-except ModuleNotFoundError:
+else:
     from reconciliation_engine import (
         format_break_table,
         format_match_summary,
@@ -88,8 +89,7 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args) -> None:
     internal_path = Path(args.internal)
     custodian_path = Path(args.custodian)
 
@@ -109,20 +109,19 @@ def main() -> None:
     summary_path = output_dir / "match_summary.json"
 
     _write_csv(break_report_path, BREAK_COLUMNS, [b.to_csv_row() for b in result.breaks])
-    summary_path.write_text(
-        json.dumps(result.to_summary_dict(), indent=2), encoding="utf-8"
-    )
+    summary_path.write_text(json.dumps(result.to_summary_dict(), indent=2), encoding="utf-8")
 
-    print("=" * 72)
-    print("NOTICE: 100% SYNTHETIC TRADE FILES WITH INJECTED ERRORS")
-    print("=" * 72)
+    default_data = Path(__file__).resolve().parent.parent / "data"
+    if (
+        internal_path.resolve() == default_data / "internal_trades.csv"
+        and custodian_path.resolve() == default_data / "custodian_trades.csv"
+    ):
+        logging.warning("Synthetic example trade files with injected errors")
     print("Project 8 — Settlement and Reconciliation Engine")
     print("-" * 72)
     print(f"Internal file  : {internal_path.resolve()}")
     print(f"Custodian file : {custodian_path.resolve()}")
-    print(
-        f"Tolerances     : price=±{args.price_tolerance}, net_amount=±${args.amount_tolerance}"
-    )
+    print(f"Tolerances     : price=±{args.price_tolerance}, net_amount=±${args.amount_tolerance}")
     print()
     print("MATCH SUMMARY")
     print(format_match_summary(result))
@@ -132,6 +131,24 @@ def main() -> None:
     print()
     print(f"Saved break report  : {break_report_path.resolve()}")
     print(f"Saved match summary : {summary_path.resolve()}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info(
+        "Reconciling %s and %s with tolerances %s and %s",
+        args.internal,
+        args.custodian,
+        args.price_tolerance,
+        args.amount_tolerance,
+    )
+    try:
+        _run(args)
+    except (ValueError, OSError, InvalidOperation, csv.Error) as exc:
+        logging.error("Reconciliation failed: %s", exc)
+        raise SystemExit(1) from None
+    logging.info("Reconciliation complete")
 
 
 if __name__ == "__main__":
