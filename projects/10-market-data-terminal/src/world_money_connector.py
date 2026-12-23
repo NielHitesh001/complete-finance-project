@@ -1,7 +1,7 @@
 """Read-only connector to the existing World Money Terminal workspace.
 
 Safely reads cached JSON exports and JS seed datasets from
-``/Volumes/Niel/World_money_updates`` (never modifying the source repo and
+the workspace configured by ``WORLD_MONEY_PATH`` (never modifying the source repo and
 never reading ``.env*`` files or executing external JavaScript). Falls back
 cleanly to ``data/world_money_fallback.json`` if the workspace is unavailable.
 """
@@ -19,7 +19,6 @@ import re
 from typing import Any
 
 
-DEFAULT_WORLD_MONEY_PATH = Path("/Volumes/Niel/World_money_updates")
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FALLBACK_PATH = PROJECT_ROOT / "data" / "world_money_fallback.json"
 
@@ -343,20 +342,17 @@ def load_world_money_snapshot(
     fallback_path: str | Path | None = None,
 ) -> WorldMoneySnapshot:
     """Load read-only World Money Terminal data, falling back cleanly if absent."""
-    env_path = os.environ.get("WORLD_MONEY_PATH")
-    target = (
-        Path(world_money_path)
-        if world_money_path is not None
-        else (Path(env_path) if env_path else DEFAULT_WORLD_MONEY_PATH)
-    )
+    configured_path = world_money_path if world_money_path is not None else os.environ.get("WORLD_MONEY_PATH")
+    target = Path(configured_path).expanduser() if configured_path else None
     fb_path = Path(fallback_path) if fallback_path is not None else DEFAULT_FALLBACK_PATH
 
-    required = target / "FinanceVault" / "_system" / "exports" / "world-money-graph.v1.json"
-    if target.exists() and required.exists():
-        return _validate_snapshot(_load_from_workspace(target))
+    if target is not None:
+        required = target / "FinanceVault" / "_system" / "exports" / "world-money-graph.v1.json"
+        if required.is_file():
+            return _validate_snapshot(_load_from_workspace(target))
+        logging.warning("World Money workspace unavailable at %s", target)
 
     if fb_path.exists():
-        logging.warning("World Money workspace unavailable at %s, using %s", target, fb_path)
         return _validate_snapshot(_load_from_fallback(fb_path))
 
     raise FileNotFoundError(

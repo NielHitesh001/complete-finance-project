@@ -153,6 +153,16 @@ def test_identical_returns_have_one_efficient_point():
     assert result.frontier_points == (result.min_variance,)
 
 
+def test_identical_returns_accept_roundoff_in_target():
+    assets = ["A", "B"]
+    returns = [0.05, 0.05]
+    cov = [[0.04, 0], [0, 0.16]]
+    result = opt.optimize_target_return(assets, returns, cov, np.nextafter(0.05, 1.0))
+    assert result.weights == pytest.approx({"A": 0.8, "B": 0.2})
+    with pytest.raises(ValueError, match="outside feasible range"):
+        opt.optimize_target_return(assets, returns, cov, 0.050001)
+
+
 def test_negative_excess_uses_best_of_unequal_vertices():
     # Both earn -10%, so the one with 40% volatility has the higher ratio.
     result = opt.optimize_max_sharpe(["A", "B"], [-0.1, -0.1], [[0.04, 0], [0, 0.16]])

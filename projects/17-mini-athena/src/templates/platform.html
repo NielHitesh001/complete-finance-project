@@ -338,8 +338,8 @@
           <div class="form-field"><label>Account</label><select id="trd-acc"></select></div>
           <div class="form-field"><label>Side</label><select id="trd-side"><option>BUY</option><option>SELL</option></select></div>
           <div class="form-field"><label>Symbol</label><select id="trd-sym"></select></div>
-          <div class="form-field"><label>Quantity</label><input id="trd-qty" type="number" step="10" min="1" value="100" /></div>
-          <div class="form-field"><label>Limit Price ($)</label><input id="trd-px" type="number" step="0.25" value="342.50" /></div>
+          <div class="form-field"><label>Quantity</label><input id="trd-qty" type="number" step="1" min="1" value="100" /></div>
+          <div class="form-field"><label>Limit Price ($)</label><input id="trd-px" type="number" step="0.0001" min="0.0001" value="342.50" /></div>
         </div>
         <button class="primary" id="btn-submit-order">Route Order Through Desk</button>
         <div class="result-box" id="order-output">Order routing ready (crosses seeded maker liquidity or rests on book).</div>
@@ -460,7 +460,14 @@
 <footer>Mini Athena — Project 17 of the Complete Finance Project (Standalone, Offline-Ready, Read-Only Integration of Projects 1–16)</footer>
 
 <script>
-const STATE = {{ initial_state_json | safe }};
+const STATE = {{ state | tojson }};
+
+// Only the template's own markup is trusted. Every interpolated value is text.
+function escapedHtml(parts, ...values) {
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return parts.reduce((html, part, i) => html + part +
+    (i < values.length ? String(values[i]).replace(/[&<>"']/g, ch => entities[ch]) : ""), "");
+}
 
 function fmtUsd(v, dec=2) {
   const n = Number(v || 0);
@@ -497,7 +504,7 @@ function renderPricingTab() {
     ["Options Sleeve (P4)", fmtUsd(s.options_mv), `Δ ${fmtUsd(ag.option_dollar_delta,0)} | ν ${fmtUsd(ag.option_vega_1volpt,0)}/pt`],
     ["Bonds Sleeve (P4)", fmtUsd(s.bonds_mv), `Total DV01 ${fmtUsd(ag.bond_dv01)}/bp`],
     ["DCF Base APXM (P13)", fmtUsd(STATE.dcf_live.implied_share_price), `WACC ${STATE.dcf_live.wacc_pct.toFixed(2)}% | g ${STATE.dcf_live.terminal_growth_pct.toFixed(2)}%`],
-  ].map(([l,v,f]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join("");
+  ].map(([l,v,f]) => escapedHtml`<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join("");
 
   const dcfBase = STATE.data_layer.dcf_base_case;
   const maBase = STATE.data_layer.ma_base_case;
@@ -508,16 +515,16 @@ function renderPricingTab() {
     ["Project 14 M&A", "Offer Price / Premium", `${fmtUsd(maBase.offer_price_per_share)} (+${Number(maBase.control_premium_pct).toFixed(1)}%)`],
     ["Project 14 M&A", "Pro-Forma EPS (Accretion)", `${fmtUsd(maBase.pro_forma_eps)} (${fmtPct(maBase.eps_accretion_pct)})`],
     ["Project 14 M&A", "Net Value Created (NPV)", fmtUsd(maBase.net_value_created_m) + "M"],
-  ].map(([m,k,v]) => `<tr><td>${m}</td><td>${k}</td><td class="num">${v}</td></tr>`).join("");
+  ].map(([m,k,v]) => escapedHtml`<tr><td>${m}</td><td>${k}</td><td class="num">${v}</td></tr>`).join("");
 
   document.getElementById("book-eq-body").innerHTML = STATE.cross_asset_book.equities.map(e =>
-    `<tr><td><strong>${e.symbol}</strong></td><td class="num">${e.quantity}</td><td class="num">${fmtUsd(e.spot_price)}</td><td class="num">${fmtUsd(e.market_value)}</td></tr>`
+    escapedHtml`<tr><td><strong>${e.symbol}</strong></td><td class="num">${e.quantity}</td><td class="num">${fmtUsd(e.spot_price)}</td><td class="num">${fmtUsd(e.market_value)}</td></tr>`
   ).join("");
   document.getElementById("book-bnd-body").innerHTML = STATE.cross_asset_book.bonds.map(b =>
-    `<tr><td><strong>${b.instrument_id}</strong></td><td>${b.discount_basis}</td><td class="num">${fmtUsd(b.unit_price)}</td><td class="num">${fmtUsd(b.market_value)}</td><td class="num">${fmtUsd(b.position_dv01)}</td></tr>`
+    escapedHtml`<tr><td><strong>${b.instrument_id}</strong></td><td>${b.discount_basis}</td><td class="num">${fmtUsd(b.unit_price)}</td><td class="num">${fmtUsd(b.market_value)}</td><td class="num">${fmtUsd(b.position_dv01)}</td></tr>`
   ).join("");
   document.getElementById("book-opt-body").innerHTML = STATE.cross_asset_book.options.map(o =>
-    `<tr><td><strong>${o.instrument_id}</strong></td><td>${o.option_type}</td><td class="num">${o.spot}/${o.strike}</td><td class="num">${fmtUsd(o.unit_price,4)}</td><td class="num">${fmtUsd(o.market_value)}</td><td class="num">${o.delta.toFixed(4)}</td><td class="num">${o.gamma.toFixed(4)}</td><td class="num">${o.vega.toFixed(2)}</td><td class="num">${o.theta.toFixed(2)}</td></tr>`
+    escapedHtml`<tr><td><strong>${o.instrument_id}</strong></td><td>${o.option_type}</td><td class="num">${o.spot}/${o.strike}</td><td class="num">${fmtUsd(o.unit_price,4)}</td><td class="num">${fmtUsd(o.market_value)}</td><td class="num">${o.delta.toFixed(4)}</td><td class="num">${o.gamma.toFixed(4)}</td><td class="num">${o.vega.toFixed(2)}</td><td class="num">${o.theta.toFixed(2)}</td></tr>`
   ).join("");
 }
 
@@ -572,17 +579,17 @@ function renderTradingTab(ts) {
   document.getElementById("lob-sym-label").textContent = focus;
   const rows = ts.order_books[focus] || [];
   document.getElementById("lob-body").innerHTML = rows.map(r =>
-    `<tr><td><span class="pill ${r.side === 'SELL' ? 'neg' : 'pos'}">${r.side}</span></td><td class="num">${r.level}</td><td class="num">${fmtUsd(r.price)}</td><td class="num">${r.total_quantity}</td><td style="font-family:var(--mono);font-size:11px">${r.resting_orders}</td></tr>`
+    escapedHtml`<tr><td><span class="pill ${r.side === 'SELL' ? 'neg' : 'pos'}">${r.side}</span></td><td class="num">${r.level}</td><td class="num">${fmtUsd(r.price)}</td><td class="num">${r.total_quantity}</td><td style="font-family:var(--mono);font-size:11px">${r.resting_orders}</td></tr>`
   ).join("");
 
   const combinedOms = [...ts.live_oms_blotter, ...ts.historical_oms_blotter].slice(0, 12);
   document.getElementById("oms-body").innerHTML = combinedOms.map(o =>
-    `<tr><td style="font-family:var(--mono)">${o.order_id}</td><td>${o.symbol}</td><td>${o.side}</td><td class="num">${o.quantity}</td><td class="num">${o.filled_quantity}</td><td class="num">${fmtUsd(o.limit_price)}</td><td><span class="pill ${o.state === 'FILLED' ? 'pos' : o.state === 'CANCELLED' ? 'neg' : 'warn'}">${o.state}</span></td></tr>`
+    escapedHtml`<tr><td style="font-family:var(--mono)">${o.order_id}</td><td>${o.symbol}</td><td>${o.side}</td><td class="num">${o.quantity}</td><td class="num">${o.filled_quantity}</td><td class="num">${fmtUsd(o.limit_price)}</td><td><span class="pill ${o.state === 'FILLED' ? 'pos' : o.state === 'CANCELLED' ? 'neg' : 'warn'}">${o.state}</span></td></tr>`
   ).join("");
 
   const combinedAlerts = [...ts.live_surveillance_alerts, ...ts.historical_surveillance_alerts];
   document.getElementById("surv-body").innerHTML = combinedAlerts.map(a =>
-    `<tr><td style="font-family:var(--mono)">${a.alert_id}</td><td>${a.rule_type}</td><td><span class="pill ${a.severity === 'CRITICAL' ? 'neg' : 'warn'}">${a.severity}</span></td><td>${a.symbol}</td><td>${a.reason}</td></tr>`
+    escapedHtml`<tr><td style="font-family:var(--mono)">${a.alert_id}</td><td>${a.rule_type}</td><td><span class="pill ${a.severity === 'CRITICAL' ? 'neg' : 'warn'}">${a.severity}</span></td><td>${a.symbol}</td><td>${a.reason}</td></tr>`
   ).join("");
 }
 
@@ -602,8 +609,8 @@ document.getElementById("btn-submit-order").addEventListener("click", async () =
         account_id: document.getElementById("trd-acc").value,
         side: document.getElementById("trd-side").value,
         symbol: document.getElementById("trd-sym").value,
-        quantity: Number(document.getElementById("trd-qty").value),
-        limit_price: Number(document.getElementById("trd-px").value),
+        quantity: document.getElementById("trd-qty").value,
+        limit_price: document.getElementById("trd-px").value,
       }),
     });
     const data = await resp.json();
@@ -629,7 +636,7 @@ function renderRiskTab(rs) {
     ["Stressed Credit EL (P6)", fmtUsd(cr.stressed_expected_loss), `Base ${fmtUsd(cr.base_expected_loss)} (${cr.pd_multiplier.toFixed(2)}x PD)`],
     ["Fund NAV Stress Est. (P15)", fmtUsd(fni.stressed_nav), `Est. P&L ${fmtUsd(fni.estimated_pnl)}`],
     ["Liquidity Crisis Min (P9)", fmtUsd(rs.liquidity_risk.crisis_min_balance,0), `Buffer ${fmtUsd(rs.liquidity_risk.buffer_target,0)}`],
-  ].map(([l,v,f]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join("");
+  ].map(([l,v,f]) => escapedHtml`<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join("");
 
   document.getElementById("risk-ops-body").innerHTML = [
     ["Credit Risk (P6)", "Total Loan Exposure", fmtUsd(cr.total_exposure)],
@@ -638,10 +645,10 @@ function renderRiskTab(rs) {
     ["Payments (P7)", "Balance Conservation Diff", fmtUsd(STATE.data_layer.payment_ledger_summary.conservation_diff)],
     ["Reconciliation (P8)", "Match Rate / Breaks", `${oc.recon_match_rate} / ${oc.recon_breaks}`],
     ["Surveillance (P11)", "Hist. / Live Alerts", `${oc.historical_surveillance_alerts} / ${oc.live_surveillance_alerts}`],
-  ].map(([d,k,v]) => `<tr><td>${d}</td><td>${k}</td><td class="num">${v}</td></tr>`).join("");
+  ].map(([d,k,v]) => escapedHtml`<tr><td>${d}</td><td>${k}</td><td class="num">${v}</td></tr>`).join("");
 
   document.getElementById("credit-body").innerHTML = STATE.data_layer.credit_top_loans.map(r =>
-    `<tr><td style="font-family:var(--mono)">${r.loan_id}</td><td class="num">${fmtUsd(r.annual_income,0)}</td><td class="num">${r.credit_history_score}</td><td class="num">${fmtUsd(r.exposure,0)}</td><td class="num">${(Number(r.probability_of_default)*100).toFixed(2)}%</td><td class="num">${(Number(r.loss_given_default)*100).toFixed(0)}%</td><td class="num">${fmtUsd(r.expected_loss)}</td></tr>`
+    escapedHtml`<tr><td style="font-family:var(--mono)">${r.loan_id}</td><td class="num">${fmtUsd(r.annual_income,0)}</td><td class="num">${r.credit_history_score}</td><td class="num">${fmtUsd(r.exposure,0)}</td><td class="num">${(Number(r.probability_of_default)*100).toFixed(2)}%</td><td class="num">${(Number(r.loss_given_default)*100).toFixed(0)}%</td><td class="num">${fmtUsd(r.expected_loss)}</td></tr>`
   ).join("");
 }
 
@@ -736,7 +743,7 @@ function renderWealthTab() {
     ["NAV / Unit & TWR (P15)", fmtUsd(fs.ending_nav_per_unit, 4), `TWR ${fmtPct(fs.twr_pct)}`],
     ["Backtest Net Ret (P16)", fmtPct(bt.net_total_return_pct), `Sharpe ${bt.net_sharpe.toFixed(3)} | Max DD -${bt.net_max_dd_pct.toFixed(2)}%`],
     ["Backtest Friction (P16)", fmtUsd(bt.friction_cost), `${bt.num_trades} trades | Gross ${fmtPct(bt.gross_total_return_pct)}`],
-  ].map(([l,v,f]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join("");
+  ].map(([l,v,f]) => escapedHtml`<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join("");
 
   document.getElementById("bt-body").innerHTML = [
     ["Strategy", bt.strategy_name],
@@ -745,21 +752,21 @@ function renderWealthTab() {
     ["Net Max DD vs B&H Max DD", `-${bt.net_max_dd_pct.toFixed(2)}% vs -${bt.bah_max_dd_pct.toFixed(2)}%`],
     ["In-Sample (70%) Return / Sharpe", `${fmtPct(bt.is_return_pct)} / ${bt.is_sharpe.toFixed(3)}`],
     ["Out-of-Sample (30%) Return / Sharpe", `${fmtPct(bt.oos_return_pct)} / ${bt.oos_sharpe.toFixed(3)}`],
-  ].map(([k,v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("");
+  ].map(([k,v]) => escapedHtml`<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("");
 
   document.getElementById("opt-body").innerHTML = STATE.data_layer.optimized_portfolios.map(p =>
-    `<tr><td><strong>${p.portfolio}</strong></td><td class="num">${(Number(p.US_EQUITY)*100).toFixed(1)}%</td><td class="num">${(Number(p.INTL_EQUITY)*100).toFixed(1)}%</td><td class="num">${(Number(p.CORP_BOND)*100).toFixed(1)}%</td><td class="num">${(Number(p.US_TREASURY)*100).toFixed(1)}%</td><td class="num">${(Number(p.GOLD)*100).toFixed(1)}%</td><td class="num">${(Number(p.expected_return)*100).toFixed(2)}%</td><td class="num">${(Number(p.volatility)*100).toFixed(2)}%</td><td class="num">${Number(p.sharpe_ratio).toFixed(3)}</td></tr>`
+    escapedHtml`<tr><td><strong>${p.portfolio}</strong></td><td class="num">${(Number(p.US_EQUITY)*100).toFixed(1)}%</td><td class="num">${(Number(p.INTL_EQUITY)*100).toFixed(1)}%</td><td class="num">${(Number(p.CORP_BOND)*100).toFixed(1)}%</td><td class="num">${(Number(p.US_TREASURY)*100).toFixed(1)}%</td><td class="num">${(Number(p.GOLD)*100).toFixed(1)}%</td><td class="num">${(Number(p.expected_return)*100).toFixed(2)}%</td><td class="num">${(Number(p.volatility)*100).toFixed(2)}%</td><td class="num">${Number(p.sharpe_ratio).toFixed(3)}</td></tr>`
   ).join("");
 
   document.getElementById("robo-body").innerHTML = STATE.data_layer.robo_portfolios.map(r =>
-    `<tr><td><strong>${r.name}</strong></td><td>${r.goal}</td><td>${r.tier}</td><td class="num">${Number(r.equity_pct).toFixed(1)}%</td><td class="num">${Number(r.fixed_income_pct).toFixed(1)}%</td><td class="num">${Number(r.gold_pct).toFixed(1)}%</td><td class="num">${Number(r.sharpe_ratio).toFixed(3)}</td></tr>`
+    escapedHtml`<tr><td><strong>${r.name}</strong></td><td>${r.goal}</td><td>${r.tier}</td><td class="num">${Number(r.equity_pct).toFixed(1)}%</td><td class="num">${Number(r.fixed_income_pct).toFixed(1)}%</td><td class="num">${Number(r.gold_pct).toFixed(1)}%</td><td class="num">${Number(r.sharpe_ratio).toFixed(3)}</td></tr>`
   ).join("");
 }
 
 // TAB 5: Shared Data Fabric
 function renderFabricTab() {
   document.getElementById("fabric-body").innerHTML = STATE.data_layer.modules.map(m =>
-    `<tr><td class="num">${m.project_number}</td><td>${m.phase}</td><td><strong>${m.title}</strong></td><td><span class="pill pos">${m.status}</span></td><td>${m.data_provenance}</td><td style="font-family:var(--mono);font-size:11px">${m.headline_metric}</td><td style="font-family:var(--mono);font-size:10.5px">${m.output_files.join(", ")}</td></tr>`
+    escapedHtml`<tr><td class="num">${m.project_number}</td><td>${m.phase}</td><td><strong>${m.title}</strong></td><td><span class="pill pos">${m.status}</span></td><td>${m.data_provenance}</td><td style="font-family:var(--mono);font-size:11px">${m.headline_metric}</td><td style="font-family:var(--mono);font-size:10.5px">${m.output_files.join(", ")}</td></tr>`
   ).join("");
   const wm = STATE.data_layer.terminal_overview;
   document.getElementById("wm-body").innerHTML = [
@@ -769,7 +776,7 @@ function renderFabricTab() {
     ["Currencies / Payment Rails", `${wm.graph_summary.currencies} / ${wm.graph_summary.payment_rails}`],
     ["Active Market Alerts", wm.active_alerts.length],
     ["Merged News Items", wm.news_count],
-  ].map(([k,v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("");
+  ].map(([k,v]) => escapedHtml`<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("");
 }
 
 renderPricingTab();

@@ -39,19 +39,38 @@ def test_parse_js_exported_array_handles_comments_unquoted_keys_and_trailing_com
     assert parsed[0] == {"id": "ITEM-1", "label": 'Single "quoted" text', "value": 42.5}
 
 
-def test_world_money_connector_connected_and_fallback(tmp_path: Path) -> None:
-    live_snap = load_world_money_snapshot()
-    assert live_snap.connection_mode in {"WORLD_MONEY_CONNECTED", "FALLBACK_SNAPSHOT"}
-    assert live_snap.graph_summary["total_nodes"] == 541
-    assert len(live_snap.fx_rates) >= 20
-    assert len(live_snap.central_banks) >= 10
-    assert len(live_snap.payment_rails) >= 10
-    assert len(live_snap.news_items) >= 5
+def test_world_money_connector_defaults_to_bundled_snapshot(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("WORLD_MONEY_PATH", raising=False)
+    snapshot = load_world_money_snapshot()
+    assert snapshot.connection_mode == "FALLBACK_SNAPSHOT"
+    assert snapshot.graph_summary["total_nodes"] == 541
+    assert len(snapshot.fx_rates) >= 20
+    assert len(snapshot.central_banks) >= 10
+    assert len(snapshot.payment_rails) >= 10
+    assert len(snapshot.news_items) >= 5
 
-    # Missing path falls back cleanly to embedded fallback snapshot.
-    fb_snap = load_world_money_snapshot(world_money_path=tmp_path / "does_not_exist")
-    assert fb_snap.connection_mode == "FALLBACK_SNAPSHOT"
-    assert fb_snap.graph_summary["total_nodes"] == 541
+    monkeypatch.setenv("WORLD_MONEY_PATH", str(tmp_path / "does_not_exist"))
+    assert load_world_money_snapshot() == snapshot
+
+
+def test_world_money_connector_uses_configured_workspace(tmp_path: Path, monkeypatch) -> None:
+    files = {
+        "FinanceVault/_system/exports/world-money-graph.v1.json": '{"nodes":[{"type":"country"}]}',
+        "FinanceVault/_system/cache/fx_rates.json": '{"rates":{"USD":1.0}}',
+        "FinanceVault/_system/cache/policy_rates.json": '{"rates":{}}',
+        "src/services/newsService.js": "export const INITIAL_NEWS_ITEMS = [];",
+        "data/centralBanksData.js": "export const CENTRAL_BANKS_DATA = [];",
+        "data/paymentRailsData.js": "export const PAYMENT_RAILS_DATA = [];",
+    }
+    for name, contents in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents, encoding="utf-8")
+    monkeypatch.setenv("WORLD_MONEY_PATH", str(tmp_path))
+    snapshot = load_world_money_snapshot()
+    assert snapshot.connection_mode == "WORLD_MONEY_CONNECTED"
+    assert snapshot.graph_summary["countries"] == 1
+    assert snapshot.fx_rates == {"USD": 1.0}
 
 
 def test_technical_indicators_sma_bollinger_and_rsi() -> None:

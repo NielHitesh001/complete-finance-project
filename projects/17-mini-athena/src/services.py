@@ -8,7 +8,8 @@ calculation layer.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import math
+from decimal import Decimal, InvalidOperation
+from threading import Lock
 from typing import Any
 
 try:
@@ -330,6 +331,7 @@ class CommonRiskAndTradingService:
         # Live integrated OMS & Exchange Matching Engine
         self.oms = self._p2.OrderManagementSystem()
         self.exchange = self._p3.ExchangeSimulator()
+        self._trading_lock = Lock()
         self._resting_owner_map: dict[str, tuple[str, str]] = {}
         self._live_trades: list[Any] = []
         self._live_surveillance_alerts: list[dict[str, Any]] = []
@@ -352,15 +354,19 @@ class CommonRiskAndTradingService:
                 bid_id = f"SEED-{sym}-B{lvl}"
                 ask_id = f"SEED-{sym}-A{lvl}"
                 self.exchange.submit_order(
-                    "BUY", "LIMIT", sym, 150 * lvl, bid_px, order_id=bid_id, timestamp=ts
+                    "BUY", "LIMIT", sym, 150 * lvl, str(bid_px), order_id=bid_id, timestamp=ts
                 )
                 self._resting_owner_map[bid_id] = ("ACC-MM-ALPHA", "OWNER-EXT-MM1")
                 self.exchange.submit_order(
-                    "SELL", "LIMIT", sym, 150 * lvl, ask_px, order_id=ask_id, timestamp=ts
+                    "SELL", "LIMIT", sym, 150 * lvl, str(ask_px), order_id=ask_id, timestamp=ts
                 )
                 self._resting_owner_map[ask_id] = ("ACC-MM-ALPHA", "OWNER-EXT-MM1")
 
     def get_trading_state(self, symbol: str | None = None) -> dict[str, Any]:
+        with self._trading_lock:
+            return self._get_trading_state(symbol)
+
+    def _get_trading_state(self, symbol: str | None) -> dict[str, Any]:
         sym_list = sorted(self.store.spot_prices.keys())
         focus_sym = symbol.upper() if symbol and symbol.upper() in self.store.spot_prices else sym_list[0]
         depth_by_symbol: dict[str, list[dict[str, object]]] = {}
@@ -436,6 +442,8 @@ class CommonRiskAndTradingService:
         fund_nav = float(self.store.fund_summary["ending_nav"])
         fund_est_pnl = fund_nav * (0.85 * float(spot_shock_pct) - 0.15 * 0.0005 * float(rate_shock_bps))
 
+        with self._trading_lock:
+            live_alert_count = len(self._live_surveillance_alerts)
         return {
             "shocks": shocked_book["shocks"],
             "cross_asset_revaluation": {
@@ -476,7 +484,7 @@ class CommonRiskAndTradingService:
                 "recon_breaks": self.store.recon_summary["break_count"],
                 "recon_match_rate": self.store.recon_summary["match_rate_pct"],
                 "historical_surveillance_alerts": len(self.store.surveillance_alerts),
-                "live_surveillance_alerts": len(self._live_surveillance_alerts),
+                "live_surveillance_alerts": live_alert_count,
             },
         }
 
@@ -485,26 +493,36 @@ class CommonRiskAndTradingService:
         *,
         side: str,
         symbol: str,
-        quantity: int,
-        limit_price: float,
+        quantity: int | str | Decimal | float,
+        limit_price: int | str | Decimal | float,
         account_id: str = "ACC-ATHENA-DESK",
     ) -> dict[str, Any]:
         """Route an order through OMS (P2) -> Exchange (P3) -> Surveillance (P11)."""
         clean_side = str(side).strip().upper()
         clean_sym = str(symbol).strip().upper()
-        clean_qty = int(quantity)
-        clean_px = float(limit_price)
         clean_acc = str(account_id).strip().upper()
         if clean_side not in ("BUY", "SELL"):
             raise ValueError("side must be 'BUY' or 'SELL'.")
         if clean_sym not in self.store.spot_prices:
             raise ValueError(f"Unsupported symbol {clean_sym!r}; choose one of {sorted(self.store.spot_prices)}.")
-        if clean_qty <= 0:
-            raise ValueError("quantity must be a positive integer.")
-        if not math.isfinite(clean_px) or clean_px <= 0:
-            raise ValueError("limit_price must be strictly positive.")
+        if clean_acc not in self._account_owners:
+            raise ValueError("account_id must be a known account.")
+        try:
+            shares = Decimal(str(quantity))
+        except InvalidOperation as exc:
+            raise ValueError("quantity must be a positive integer.") from exc
+        if not shares.is_finite() or not 0 < shares < 10**100 or shares != shares.to_integral_value():
+            raise ValueError("quantity must be a positive integer of at most 100 digits.")
 
-        owner = self._account_owners.get(clean_acc, f"OWNER-{clean_acc}")
+        ticks = self._p3.price_to_ticks(str(limit_price))
+        clean_px = self._p3.ticks_to_price(ticks)
+        with self._trading_lock:
+            return self._route_order(clean_side, clean_sym, int(shares), clean_px, clean_acc)
+
+    def _route_order(
+        self, clean_side: str, clean_sym: str, clean_qty: int, clean_px: Decimal, clean_acc: str
+    ) -> dict[str, Any]:
+        owner = self._account_owners[clean_acc]
         ts_str = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         # 1. Submit to Project 2 OMS (state: NEW)
@@ -616,5 +634,5 @@ class CommonRiskAndTradingService:
             "resting_quantity": match_res.resting_quantity,
             "fills": fills_payload,
             "new_surveillance_alerts": new_alerts,
-            "trading_state": self.get_trading_state(clean_sym),
+            "trading_state": self._get_trading_state(clean_sym),
         }

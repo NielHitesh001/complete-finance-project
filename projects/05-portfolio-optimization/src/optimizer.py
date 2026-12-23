@@ -510,7 +510,7 @@ def optimize_target_return(
 
     target_return = _finite_number(target_return, "target_return")
     if np.ptp(mu) == 0:
-        if target_return != mu[0]:
+        if not np.isclose(target_return, mu[0], rtol=0, atol=1e-12):
             raise ValueError("target_return is outside feasible range.")
         return replace(
             optimize_min_variance(

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+import json
 import subprocess
 import sys
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -191,3 +195,87 @@ def test_flask_api_endpoints_and_static_export(athena_app, tmp_path: Path) -> No
     )
     assert "16 / 16" in proc.stdout
     assert (tmp_path / "platform_dashboard.html").exists()
+
+
+def test_dashboard_serializes_live_orders_and_escapes_embedded_text() -> None:
+    app = create_app()
+    store = app.config["ATHENA_STORE"]
+    store.surveillance_alerts[0]["reason"] = "Desk <A> & Desk B"
+    client = app.test_client()
+    spot = Decimal(str(store.spot_prices["AAPL"]))
+    price = spot + Decimal("1.0001")
+
+    response = client.post("/api/trade/order", json={
+        "side": "BUY", "symbol": "AAPL", "quantity": 3, "limit_price": str(price),
+    })
+    assert response.status_code == 200
+    order = response.get_json()
+    assert order["filled_quantity"] == 3
+    assert Decimal(order["order"]["limit_price"]) == price
+    assert Decimal(order["fills"][0]["price"]) == spot + Decimal("0.25")
+
+    page = client.get("/")
+    assert page.status_code == 200
+    state_json = page.get_data(as_text=True).split("const STATE = ", 1)[1].split(";\n", 1)[0]
+    assert "Desk <A> & Desk B" not in state_json
+    state = json.loads(state_json)
+    assert state["trading_state"] == order["trading_state"]
+    assert state["trading_state"]["historical_surveillance_alerts"][0]["reason"] == "Desk <A> & Desk B"
+
+
+@pytest.mark.parametrize("fields", [
+    {"quantity": 1.9},
+    {"quantity": float("inf")},
+    {"quantity": True},
+    {"limit_price": "100.123456"},
+    {"limit_price": "100.00000000000000000001"},
+    {"account_id": "ACC-UNKNOWN"},
+    {"account_id": "Desk <A> & Desk B"},
+])
+def test_rejected_orders_leave_trading_state_unchanged(athena_app, fields) -> None:
+    service = athena_app.config["ATHENA_RISK_TRADING"]
+    before = service.get_trading_state()
+    response = athena_app.test_client().post("/api/trade/order", json={
+        "symbol": "AAPL", "side": "BUY", "quantity": 5, "limit_price": "400", **fields,
+    })
+    assert response.status_code == 400
+    assert service.get_trading_state() == before
+
+
+def test_json_numeric_price_is_validated_before_binary_rounding(athena_app) -> None:
+    service = athena_app.config["ATHENA_RISK_TRADING"]
+    before = service.get_trading_state()
+    response = athena_app.test_client().post(
+        "/api/trade/order",
+        data='{"symbol":"AAPL","side":"BUY","quantity":5,"limit_price":400.00000000000000000001}',
+        content_type="application/json",
+    )
+    assert response.status_code == 400
+    assert service.get_trading_state() == before
+
+
+def test_concurrent_orders_share_seed_liquidity_once() -> None:
+    app = create_app()
+    store = app.config["ATHENA_STORE"]
+    spot = Decimal(str(store.spot_prices["AAPL"]))
+    start = Barrier(8, timeout=10)
+
+    def submit():
+        start.wait()
+        response = app.test_client().post("/api/trade/order", json={
+            "side": "BUY", "symbol": "AAPL", "quantity": 25, "limit_price": str(spot + 1),
+        })
+        assert response.status_code == 200
+        return response.get_json()
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: submit(), range(8)))
+    assert len({result["order"]["order_id"] for result in results}) == 8
+    assert all(result["order"]["state"] == "FILLED" for result in results)
+    fills = [fill for result in results for fill in result["fills"]]
+    assert len({fill["trade_id"] for fill in fills}) == 8
+    assert sum(fill["quantity"] for fill in fills if Decimal(fill["price"]) == spot + Decimal("0.25")) == 150
+    assert sum(fill["quantity"] for fill in fills if Decimal(fill["price"]) == spot + Decimal("0.75")) == 50
+    service = app.config["ATHENA_RISK_TRADING"]
+    book = service.get_trading_state()["order_books"]["AAPL"]
+    assert sum(row["total_quantity"] for row in book if row["side"] == "SELL") == 250

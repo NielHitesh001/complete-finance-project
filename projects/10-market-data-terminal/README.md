@@ -3,7 +3,7 @@
 A self-contained **Flask web dashboard** that unifies market prices, technical
 analysis charts, rule-based alerts, and global macro/FX/payment-rails/news
 intelligence pulled **read-only** from the existing **World Money Terminal**
-workspace (`/Volumes/Niel/World_money_updates`).
+workspace configured through `WORLD_MONEY_PATH`.
 
 ## Components
 
@@ -34,8 +34,8 @@ workspace (`/Volumes/Niel/World_money_updates`).
 ## Input & Data Provenance
 
 - **World Money Terminal data:** Read-only cached/seed snapshot from
-  `/Volumes/Niel/World_money_updates` (`541` nodes, `406` links, `29` FX rates,
-  `20` central banks, `16` payment rails, `10` seed headlines), mirrored in
+  the configured workspace. The bundled snapshot (`541` nodes, `406` links, `29` FX rates,
+  `20` central banks, `16` payment rails, `10` seed headlines) is stored in
   [`data/world_money_fallback.json`](data/world_money_fallback.json).
 - **Market price bars & ticker news:** **SYNTHETIC SAMPLE DATA** stored in
   [`data/synthetic_market_feed.json`](data/synthetic_market_feed.json) (90
@@ -52,6 +52,9 @@ data. It requires a running server to add session alert rules.
 ## How to Run
 
 ```bash
+# Optional: use a local World Money workspace instead of the bundled snapshot
+export WORLD_MONEY_PATH=/path/to/world-money-workspace
+
 # Start live Flask web dashboard on http://127.0.0.1:8050
 python src/run.py
 # Or as a module:

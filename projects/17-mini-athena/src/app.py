@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -47,11 +47,7 @@ def create_app(repo_root: str | Path | None = None) -> Flask:
 
     @app.get("/")
     def index() -> str:
-        state = build_platform_state()
-        return render_template(
-            "platform.html",
-            initial_state_json=json.dumps(state),
-        )
+        return render_template("platform.html", state=build_platform_state())
 
     @app.get("/api/health")
     def health():
@@ -124,17 +120,22 @@ def create_app(repo_root: str | Path | None = None) -> Flask:
 
     @app.post("/api/trade/order")
     def trade_order():
-        body = request.get_json(silent=True) or {}
         try:
+            if not request.is_json:
+                raise ValueError("Expected a JSON order object.")
+            # Preserve the submitted decimal digits before validating exchange ticks.
+            body = app.json.loads(request.get_data(), parse_float=Decimal)
+            if not isinstance(body, dict):
+                raise ValueError("Expected a JSON order object.")
             res = risk_trading.execute_integrated_trade_lifecycle(
                 side=str(body["side"]),
                 symbol=str(body["symbol"]),
-                quantity=int(body["quantity"]),
-                limit_price=float(body["limit_price"]),
+                quantity=body["quantity"],
+                limit_price=body["limit_price"],
                 account_id=str(body.get("account_id", "ACC-ATHENA-DESK")),
             )
             return jsonify(res)
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
             return jsonify({"error": str(exc)}), 400
 
     return app
