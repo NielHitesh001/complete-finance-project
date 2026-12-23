@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import logging
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -94,7 +95,7 @@ def _print_report(
     print("\n[1] Base-Case Deal Summary")
     print(
         f"  Offer Price / Premium:   ${base.offer_price_per_share:,.2f}/sh "
-        f"(+{base.control_premium_pct * 100:.1f}% vs. ${t.share_price:,.2f})"
+        f"({base.control_premium_pct * 100:+.1f}% vs. ${t.share_price:,.2f})"
     )
     print(
         f"  Equity Value / EV:       ${base.offer_equity_value_m:,.2f}M / "
@@ -156,9 +157,7 @@ def _print_report(
 
 def _parse_args() -> argparse.Namespace:
     project_root = Path(__file__).resolve().parent.parent
-    parser = argparse.ArgumentParser(
-        description="Run Project 14 M&A Deal Analyzer."
-    )
+    parser = argparse.ArgumentParser(description="Run Project 14 M&A Deal Analyzer.")
     parser.add_argument(
         "--input",
         default=str(DEFAULT_DATA_PATH),
@@ -172,9 +171,14 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args) -> None:
     packet = load_deal_packet(args.input)
+    logging.info(
+        "Analyzing %s acquisition of %s (%s)",
+        packet.buyer.ticker,
+        packet.target.ticker,
+        packet.data_type,
+    )
     scenarios = evaluate_synergy_scenarios(packet)
     price_syn_rows = run_price_synergy_sensitivity(packet)
     price_fin_rows = run_price_financing_sensitivity(packet)
@@ -244,6 +248,18 @@ def main() -> None:
     print("\nOutputs written:")
     print(f"  - {summary_path}")
     print(f"  - {csv_path}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting deal analysis for %s", args.input)
+    try:
+        _run(args)
+    except (ValueError, OSError, ArithmeticError, csv.Error) as exc:
+        logging.error("Deal analysis failed: %s", exc)
+        raise SystemExit(1) from None
+    logging.info("Deal analysis complete")
 
 
 if __name__ == "__main__":

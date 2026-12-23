@@ -61,3 +61,21 @@ Price × Stock Mix**) shows:
 - How **leverage (`Net Debt / EBITDA`)** climbs when replacing stock with debt.
 - The exact **breakeven pre-tax synergies** needed to keep EPS flat and to cover
   the control premium.
+
+## 5. Scenario and precision decisions
+
+The named base scenario must exist and scenario names must be unique.
+Zero standalone buyer EPS makes percentage accretion undefined and raises
+a clear validation error. Financial calculations use a fixed Decimal
+context before conversion to the existing numeric result interface.
+Financing shares must sum to one within 1e-12 for repeatable division.
+Break-even decisions treat magnitudes of 1e-12 or smaller as neutral.
+
+The synergy grid scales integration cost with positive base synergies.
+When base synergies are zero or negative, the grid keeps the stated
+integration cost fixed. The stock-mix table retains the original
+cash-to-debt proportion, or splits evenly when the deal is all stock.
+The memo describes its actual inputs. Both reports use deterministic
+synthetic snapshots. There is no historical fit or random sampling.
+The model uses the buyer tax rate for combined income and simplifies
+purchase accounting to intangible amortization and goodwill.

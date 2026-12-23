@@ -8,7 +8,7 @@
 
 ## 1. Executive Verdict (Base Case)
 
-- **Base-Case Verdict:** **ACCRETIVE & VALUE-CREATING**
+- **Base-Case Verdict:** **ACCRETIVE / CREATES VALUE**
 - **Offer Terms:** **$40.00/share** (+25.0% control premium over $32.00 unaffected price)
 - **Transaction Valuation:** Offer Equity Value **$1,600.00M** | Transaction EV **$1,760.00M** (10.67x EBITDA | 18.39x P/E)
 - **Financing Mix:** 50% Stock / 20% Cash / 30% New Debt
@@ -55,7 +55,7 @@
 | **Base Synergies** | $60.00 | $40.00 | $5.02 | +0.37 (+7.98%) | $612.86 | $+292.86 | Accretive / Creates Value |
 | **Upside Synergies** | $90.00 | $55.00 | $5.23 | +0.58 (+12.38%) | $923.04 | $+603.04 | Accretive / Creates Value |
 
-> **Key Takeaway — EPS vs. NPV:** Notice that **Downside Synergies** is EPS-accretive (**+3.58%**) yet slightly **value-destroying (-$17.32M)** because the buyer funds half the deal with cheaper cash/debt (boosting EPS), while the capitalized value of the synergies falls short of the $320.00M control premium paid.
+> **EPS and value creation:** EPS measures first-year earnings per share. Net value compares the present value of after-tax synergies with the premium paid.
 
 ## 5. Sensitivity Table A — Offer Price × Pre-Tax Synergies
 
@@ -81,7 +81,7 @@
 
 ## 6. Sensitivity Table B — Offer Price × Stock Financing %
 
-Non-stock consideration is split proportionally to the base deal (40% cash / 60% debt).
+Non-stock consideration is modeled as 40% cash and 60% debt.
 
 ### EPS Accretion / (Dilution) %
 

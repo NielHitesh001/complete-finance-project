@@ -31,7 +31,7 @@ synergies − control premium`), and **two 5×5 sensitivity tables**.
   [`data/synthetic_ma_deal.json`](data/synthetic_ma_deal.json). No real company
   financial statements or live M&A data are pulled from the web.
 
-## Outputs
+## Output
 
 Running `python src/run.py` prints the report and writes:
 

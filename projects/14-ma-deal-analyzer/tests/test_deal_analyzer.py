@@ -129,8 +129,7 @@ def test_synergy_scenarios_and_eps_vs_npv_divergence() -> None:
     ]
     assert all(a.pro_forma_eps < b.pro_forma_eps for a, b in zip(ordered[:-1], ordered[1:]))
     assert all(
-        a.net_value_created_m < b.net_value_created_m
-        for a, b in zip(ordered[:-1], ordered[1:])
+        a.net_value_created_m < b.net_value_created_m for a, b in zip(ordered[:-1], ordered[1:])
     )
 
     # Classic M&A lesson: Downside is EPS-accretive yet NPV-negative
@@ -156,9 +155,7 @@ def test_sensitivity_tables_monotonicity_and_base_case_alignment() -> None:
     assert len(pf_base) == 1
     assert ps_base[0].pro_forma_eps == pytest.approx(base.pro_forma_eps, abs=1e-9)
     assert pf_base[0].pro_forma_eps == pytest.approx(base.pro_forma_eps, abs=1e-9)
-    assert ps_base[0].net_value_created_m == pytest.approx(
-        base.net_value_created_m, abs=1e-9
-    )
+    assert ps_base[0].net_value_created_m == pytest.approx(base.net_value_created_m, abs=1e-9)
 
     # Higher offer price strictly decreases accretion & NPV for fixed synergies
     prices = sorted({r.offer_price_per_share for r in ps_rows})
@@ -225,3 +222,60 @@ def test_cli_runner_produces_required_outputs(tmp_path: Path) -> None:
     assert "Downside Synergies" in summary_text
     assert "Sensitivity Table A" in summary_text
     assert "Sensitivity Table B" in summary_text
+
+
+def test_cash_only_discount_purchase_hand_values():
+    packet = load_deal_packet()
+    result = analyze_deal(
+        packet.buyer,
+        packet.target,
+        replace(_all_stock_terms(20), stock_pct=0, cash_pct=1, debt_pct=0),
+        SynergyScenario("None", 0, 0, 0),
+    )
+    # Offer 20 x 40 = 800. Net cash 950 + 90 - 800 = 240.
+    # Target debt 250 + buyer debt 1200 - cash 240 = 1210.
+    assert result.offer_equity_value_m == 800
+    assert result.pro_forma_net_debt_m == 1210
+    assert result.net_value_created_m == 480
+    assert result.pro_forma_eps == pytest.approx(5.52)
+
+
+def test_zero_base_synergy_retains_fixed_integration_cost():
+    packet = load_deal_packet()
+    packet = replace(
+        packet,
+        base_synergy_name="Transition",
+        synergy_scenarios=(SynergyScenario("Transition", 0, 0, 40),),
+    )
+    (row,) = run_price_synergy_sensitivity(packet, offer_prices=(40,), pre_tax_synergies_list=(0,))
+    # Fixed integration cost is 40 x 75% = 30. NPV = -30 - 320.
+    assert row.is_base_case
+    assert row.pv_net_synergies_m == -30
+    assert row.net_value_created_m == -350
+
+
+def test_invalid_named_scenario_zero_buyer_eps_and_ambiguous_axes():
+    packet = load_deal_packet()
+    with pytest.raises(ValueError, match="base_synergy"):
+        evaluate_synergy_scenarios(replace(packet, base_synergy_name="Typo"))
+    with pytest.raises(ValueError, match="buyer standalone EPS"):
+        analyze_deal(
+            replace(packet.buyer, ebit_m=packet.buyer.interest_expense_m),
+            packet.target,
+            packet.deal_terms,
+            packet.base_synergy_scenario,
+        )
+    with pytest.raises(ValueError, match="unique"):
+        run_price_financing_sensitivity(packet, offer_prices=(40, 40))
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("nan"), True, "40", 10**400])
+def test_reject_invalid_money(value):
+    packet = load_deal_packet()
+    with pytest.raises(ValueError, match="offer_price"):
+        analyze_deal(
+            packet.buyer,
+            packet.target,
+            replace(packet.deal_terms, offer_price_per_share=value),
+            packet.base_synergy_scenario,
+        )
