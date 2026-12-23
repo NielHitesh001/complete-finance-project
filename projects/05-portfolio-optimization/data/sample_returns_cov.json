@@ -1,0 +1,14 @@
+{
+  "data_type": "SYNTHETIC_SAMPLE",
+  "description": "Clearly-labeled synthetic annualized expected returns and positive-definite covariance matrix across 5 asset classes.",
+  "risk_free_rate": 0.03,
+  "assets": ["US_EQUITY", "INTL_EQUITY", "CORP_BOND", "US_TREASURY", "GOLD"],
+  "expected_returns": [0.095, 0.088, 0.052, 0.04, 0.065],
+  "covariance_matrix": [
+    [0.027225, 0.0167475, 0.00268125, -0.0012375, 0.00119625],
+    [0.0167475, 0.030625, 0.0025025, -0.000875, 0.0025375],
+    [0.00268125, 0.0025025, 0.004225, 0.0021125, 0.001131],
+    [-0.0012375, -0.000875, 0.0021125, 0.0025, 0.001305],
+    [0.00119625, 0.0025375, 0.001131, 0.001305, 0.021025]
+  ]
+}
