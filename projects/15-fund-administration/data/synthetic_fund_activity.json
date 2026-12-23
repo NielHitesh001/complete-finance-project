@@ -1,0 +1,130 @@
+{
+  "data_type": "SYNTHETIC_SAMPLE",
+  "disclaimer": "100% synthetic fund holdings, prices, cash flows, fees, and investor activity created solely for educational modeling. Does not represent any real fund or investor.",
+  "fund_name": "Horizon Multi-Asset Opportunities Fund LP",
+  "currency": "USD",
+  "fee_terms": {
+    "initial_nav_per_unit": 100.00,
+    "annual_management_fee_rate": 0.015,
+    "performance_fee_rate": 0.20,
+    "day_count_basis": 252
+  },
+  "investors": {
+    "LP-001": "Endowment Partners LP",
+    "LP-002": "Meridian Family Office",
+    "LP-003": "Harbor Pension Trust",
+    "LP-004": "Summit Sovereign Fund"
+  },
+  "inception": {
+    "date": "2026-01-02",
+    "subscriptions": [
+      {"investor_id": "LP-001", "amount": 5000000.00},
+      {"investor_id": "LP-002", "amount": 3000000.00},
+      {"investor_id": "LP-003", "amount": 2000000.00}
+    ],
+    "initial_trades": [
+      {"side": "BUY", "symbol": "APEX", "quantity": 25000, "price": 140.00, "commission": 0.00},
+      {"side": "BUY", "symbol": "NOVA", "quantity": 12000, "price": 220.00, "commission": 0.00},
+      {"side": "BUY", "symbol": "TRSY", "quantity": 18000, "price": 95.00, "commission": 0.00},
+      {"side": "BUY", "symbol": "GLDM", "quantity": 5000, "price": 200.00, "commission": 0.00}
+    ],
+    "closing_prices": {
+      "APEX": 140.00,
+      "NOVA": 220.00,
+      "TRSY": 95.00,
+      "GLDM": 200.00
+    }
+  },
+  "daily_valuations": [
+    {
+      "date": "2026-01-05",
+      "trades": [],
+      "cash_flows": [],
+      "closing_prices": {"APEX": 142.00, "NOVA": 224.50, "TRSY": 95.10, "GLDM": 201.20},
+      "eod_investor_flows": []
+    },
+    {
+      "date": "2026-01-06",
+      "trades": [],
+      "cash_flows": [],
+      "closing_prices": {"APEX": 143.80, "NOVA": 228.00, "TRSY": 95.25, "GLDM": 201.80},
+      "eod_investor_flows": []
+    },
+    {
+      "date": "2026-01-07",
+      "trades": [
+        {"side": "SELL", "symbol": "NOVA", "quantity": 2000, "price": 231.00, "commission": 125.00},
+        {"side": "BUY", "symbol": "APEX", "quantity": 3000, "price": 145.00, "commission": 125.00}
+      ],
+      "cash_flows": [],
+      "closing_prices": {"APEX": 145.40, "NOVA": 231.50, "TRSY": 95.30, "GLDM": 202.50},
+      "eod_investor_flows": []
+    },
+    {
+      "date": "2026-01-08",
+      "trades": [],
+      "cash_flows": [
+        {"type": "DIVIDEND", "amount": 12500.00, "description": "TRSY quarterly distribution"}
+      ],
+      "closing_prices": {"APEX": 146.20, "NOVA": 233.00, "TRSY": 95.35, "GLDM": 203.10},
+      "eod_investor_flows": [
+        {"investor_id": "LP-004", "type": "SUBSCRIPTION", "amount": 2000000.00}
+      ]
+    },
+    {
+      "date": "2026-01-09",
+      "trades": [
+        {"side": "BUY", "symbol": "APEX", "quantity": 6000, "price": 146.50, "commission": 180.00},
+        {"side": "BUY", "symbol": "TRSY", "quantity": 5000, "price": 95.40, "commission": 120.00}
+      ],
+      "cash_flows": [],
+      "closing_prices": {"APEX": 147.00, "NOVA": 235.20, "TRSY": 95.45, "GLDM": 203.80},
+      "eod_investor_flows": []
+    },
+    {
+      "date": "2026-01-12",
+      "trades": [],
+      "cash_flows": [
+        {"type": "FUND_EXPENSE", "amount": -4500.00, "description": "Custody and audit administration expense"}
+      ],
+      "closing_prices": {"APEX": 144.10, "NOVA": 229.80, "TRSY": 95.60, "GLDM": 204.40},
+      "eod_investor_flows": []
+    },
+    {
+      "date": "2026-01-13",
+      "trades": [
+        {"side": "BUY", "symbol": "GLDM", "quantity": 2000, "price": 203.00, "commission": 150.00}
+      ],
+      "cash_flows": [],
+      "closing_prices": {"APEX": 142.90, "NOVA": 227.50, "TRSY": 95.75, "GLDM": 203.20},
+      "eod_investor_flows": [
+        {"investor_id": "LP-002", "type": "REDEMPTION", "amount": 600000.00}
+      ]
+    },
+    {
+      "date": "2026-01-14",
+      "trades": [],
+      "cash_flows": [],
+      "closing_prices": {"APEX": 145.80, "NOVA": 233.40, "TRSY": 95.65, "GLDM": 204.90},
+      "eod_investor_flows": []
+    },
+    {
+      "date": "2026-01-15",
+      "trades": [],
+      "cash_flows": [
+        {"type": "INTEREST", "amount": 2200.00, "description": "Sweep cash interest income"}
+      ],
+      "closing_prices": {"APEX": 148.10, "NOVA": 237.60, "TRSY": 95.80, "GLDM": 205.60},
+      "eod_investor_flows": [
+        {"investor_id": "LP-003", "type": "SUBSCRIPTION", "amount": 500000.00}
+      ]
+    },
+    {
+      "date": "2026-01-16",
+      "trades": [],
+      "cash_flows": [],
+      "closing_prices": {"APEX": 149.50, "NOVA": 240.00, "TRSY": 95.90, "GLDM": 206.40},
+      "eod_investor_flows": []
+    }
+  ]
+}
