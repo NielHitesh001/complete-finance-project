@@ -141,3 +141,54 @@ def test_extract_and_clean_csv_round_trip(tmp_path: Path) -> None:
 def test_companion_module_does_not_import_var_engine() -> None:
     imports = _imported_module_names(SRC_DIR / "market_data_engine.py")
     assert "var_engine" not in imports
+
+
+def test_csv_cutoff_excludes_future_and_never_backfills(tmp_path, caplog):
+    path = tmp_path / "prices.csv"
+    path.write_text(
+        "Date,A,B\n2024-01-01,10,\n2024-01-02,20,2\n2024-01-03,,3\n2024-01-04,900,900\n"
+    )
+
+    def snapshot():
+        return mde.extract_and_clean_prices(
+            ["A", "B"], source="csv", csv_path=path, end_date="2024-01-04", min_observations=2
+        )
+
+    result = snapshot()
+    assert result.prices.values.tolist() == [[20, 2], [20, 3]]
+    assert result.report.forward_filled_cells == 1
+    assert "forward_filled_cells" in caplog.text
+    path.write_text(path.read_text().replace("900,900", "1,1"))
+    pd.testing.assert_frame_equal(snapshot().prices, result.prices)
+
+
+def test_synthetic_seed_and_exclusive_end():
+    result = mde.extract_and_clean_prices(
+        ["A"], source="synthetic", end_date="2024-01-04", min_observations=2
+    )
+    expected = mde.generate_synthetic_raw_prices(["A"], seed=42).iloc[:3]
+    pd.testing.assert_frame_equal(result.prices, expected)
+
+
+def test_yahoo_unavailable_never_falls_back(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setitem(
+        sys.modules, "yfinance", SimpleNamespace(download=lambda *a, **kw: pd.DataFrame())
+    )
+    with pytest.raises(RuntimeError, match="no price data"):
+        mde.extract_and_clean_prices(["A"], source="yahoo")
+
+
+@pytest.mark.parametrize("bad", [np.inf, "oops", -np.inf])
+def test_malformed_prices_rejected(bad):
+    raw = pd.DataFrame({"A": [1, bad, 2]}, index=pd.date_range("2024-01-01", periods=3))
+    with pytest.raises(ValueError):
+        mde.clean_price_data(raw, ["A"], min_observations=2)
+
+
+def test_duplicate_headers_rejected(tmp_path):
+    path = tmp_path / "prices.csv"
+    path.write_text("Date,A,A\n2024-01-01,1,2\n")
+    with pytest.raises(ValueError, match="unique"):
+        mde.load_csv_raw_prices(path)

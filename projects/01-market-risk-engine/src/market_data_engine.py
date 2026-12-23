@@ -8,6 +8,9 @@ at Risk logic and does not import ``var_engine``.
 from __future__ import annotations
 
 import argparse
+import logging
+import csv
+from datetime import date
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Sequence
@@ -46,7 +49,7 @@ class ExtractionResult:
 
 
 def _validate_assets(assets: Sequence[str]) -> list[str]:
-    if not assets:
+    if not isinstance(assets, Sequence) or isinstance(assets, str) or not assets:
         raise ValueError("assets must be a non-empty sequence of ticker symbols.")
     cleaned: list[str] = []
     seen: set[str] = set()
@@ -61,6 +64,27 @@ def _validate_assets(assets: Sequence[str]) -> list[str]:
     return cleaned
 
 
+def _dates(start, end=None):
+    for value in (start, end):
+        if value is not None and (
+            not isinstance(value, str) or date.fromisoformat(value).isoformat() != value
+        ):
+            raise ValueError("Expected YYYY-MM-DD dates.")
+    if end and start and end <= start:
+        raise ValueError("end_date must be after start_date.")
+
+
+def _integer(value, minimum, name):
+    if type(value) is not int or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}.")
+
+
+def _path(value):
+    if not isinstance(value, (str, Path)) or not str(value).strip():
+        raise ValueError("Expected a non-empty CSV path.")
+    return Path(value)
+
+
 def pull_yahoo_raw_prices(
     assets: Sequence[str],
     start_date: str,
@@ -72,6 +96,9 @@ def pull_yahoo_raw_prices(
     back silently to synthetic prices.
     """
     tickers = _validate_assets(assets)
+    if start_date is None:
+        raise ValueError("start_date is required.")
+    _dates(start_date, end_date)
     try:
         import yfinance as yf
     except ImportError as exc:
@@ -89,7 +116,7 @@ def pull_yahoo_raw_prices(
             progress=False,
             auto_adjust=True,
         )
-    except Exception as exc:
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
         raise RuntimeError(
             f"Failed to download historical prices from Yahoo Finance for {tickers}: {exc}. "
             "No automatic fallback was used. Re-run with --source csv --csv-path <file> "
@@ -121,6 +148,8 @@ def pull_yahoo_raw_prices(
     else:
         close = close.copy()
 
+    if any(t not in close or close[t].isna().all() for t in tickers):
+        raise RuntimeError(f"Yahoo Finance returned incomplete symbols for {tickers}.")
     return close
 
 
@@ -130,9 +159,16 @@ def load_csv_raw_prices(csv_path: str | Path) -> pd.DataFrame:
     Uses a ``Date`` column if present; otherwise uses the first column as the
     date index.
     """
-    path = Path(csv_path)
+    path = _path(csv_path)
     if not path.exists():
         raise FileNotFoundError(f"Price CSV file not found: {path}")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        try:
+            header = next(csv.reader(stream), [])
+        except csv.Error as exc:
+            raise ValueError(f"Invalid CSV header in {path}: {exc}") from exc
+    if len(header) < 2 or len(set(header)) != len(header):
+        raise ValueError("Expected a date and unique asset columns in price CSV.")
     df = pd.read_csv(path)
     if df.empty:
         raise ValueError(f"Price CSV file is empty: {path}")
@@ -155,8 +191,11 @@ def generate_synthetic_raw_prices(
     are NOT real market prices.
     """
     tickers = _validate_assets(assets)
-    if num_days < 2:
-        raise ValueError("num_days must be at least 2.")
+    _integer(num_days, 2, "num_days")
+    _integer(seed, 0, "seed")
+    if start_date is None:
+        raise ValueError("start_date is required.")
+    _dates(start_date)
 
     rng = np.random.default_rng(seed)
     n_assets = len(tickers)
@@ -192,6 +231,9 @@ def clean_price_data(
     min_observations: int = 30,
     source: str = "custom",
     is_synthetic: bool = False,
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> ExtractionResult:
     """Clean, align, and validate raw daily closing prices.
 
@@ -203,7 +245,7 @@ def clean_price_data(
     3. Coerce all values to numeric and nullify non-positive (``<= 0``) prices.
     4. Drop rows where every asset is ``NaN`` (e.g., market holidays or
        unsettled trailing rows).
-    5. Forward-fill short interior single-asset gaps up to ``max_ffill_days``.
+    5. Forward-fill short single-asset gaps up to ``max_ffill_days``.
     6. Drop any remaining incomplete rows (e.g., pre-inception leading ``NaN``s
        or gaps exceeding ``max_ffill_days``).
     7. Confirm at least ``min_observations`` clean daily rows remain.
@@ -211,10 +253,15 @@ def clean_price_data(
     tickers = _validate_assets(assets)
     if not isinstance(raw_prices, pd.DataFrame):
         raise ValueError("raw_prices must be a pandas DataFrame.")
-    if max_ffill_days < 0:
-        raise ValueError("max_ffill_days must be non-negative.")
-    if min_observations < 2:
-        raise ValueError("min_observations must be at least 2.")
+    _integer(max_ffill_days, 0, "max_ffill_days")
+    _integer(min_observations, 2, "min_observations")
+    _dates(start_date, end_date)
+    if not isinstance(source, str) or not source.strip() or type(is_synthetic) is not bool:
+        raise ValueError("Expected source name and boolean is_synthetic.")
+    if raw_prices.empty or not raw_prices.columns.is_unique or raw_prices.columns.nlevels != 1:
+        raise ValueError("Expected non-empty prices with unique asset columns.")
+    if raw_prices.index.inferred_type not in {"string", "date", "datetime", "datetime64"}:
+        raise ValueError("Expected calendar dates in price index.")
 
     missing = [ticker for ticker in tickers if ticker not in raw_prices.columns]
     if missing:
@@ -223,15 +270,21 @@ def clean_price_data(
             f"Available columns: {list(raw_prices.columns)}"
         )
 
-    raw_rows = len(raw_prices)
     df = raw_prices.loc[:, tickers].copy()
 
     # Normalize index to sorted, timezone-naive daily calendar timestamps.
     parsed_index = pd.to_datetime(df.index, errors="raise")
+    if not isinstance(parsed_index, pd.DatetimeIndex) or parsed_index.hasnans:
+        raise ValueError("Missing or inconsistent price dates.")
     if parsed_index.tz is not None:
         parsed_index = parsed_index.tz_localize(None)
     df.index = parsed_index.normalize()
     df.index.name = "Date"
+    if start_date:
+        df = df.loc[df.index >= pd.Timestamp(start_date)]
+    if end_date:
+        df = df.loc[df.index < pd.Timestamp(end_date)]
+    raw_rows = len(df)
     df = df.sort_index(kind="mergesort")
 
     dup_mask = df.index.duplicated(keep="last")
@@ -240,8 +293,12 @@ def clean_price_data(
 
     # Coerce columns to float and nullify invalid non-positive prices.
     for col in tickers:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
+        if df[col].dtype.kind in "bcMm":
+            raise ValueError(f"Invalid price type for {col}.")
+        df[col] = pd.to_numeric(df[col], errors="raise")
     numeric_values = df.to_numpy(dtype=np.float64)
+    if np.isinf(numeric_values).any():
+        raise ValueError("Infinite prices are invalid.")
     non_positive_mask = np.isfinite(numeric_values) & (numeric_values <= 0.0)
     non_positive_entries_nullified = int(non_positive_mask.sum())
     if non_positive_entries_nullified > 0:
@@ -252,7 +309,7 @@ def clean_price_data(
     df = df.dropna(how="all")
     dropped_all_nan_rows = before_all_nan - len(df)
 
-    # Forward-fill short interior holiday gaps up to max_ffill_days.
+    # Forward-fill short holiday gaps up to max_ffill_days.
     nans_before_ffill = int(df.isna().sum().sum())
     if max_ffill_days > 0:
         df = df.ffill(limit=max_ffill_days)
@@ -285,13 +342,15 @@ def clean_price_data(
         start_date=cleaned.index[0].strftime("%Y-%m-%d"),
         end_date=cleaned.index[-1].strftime("%Y-%m-%d"),
     )
+    if raw_rows != len(cleaned) or forward_filled_cells or non_positive_entries_nullified:
+        logging.warning("Price adjustments %s", report.to_dict())
     return ExtractionResult(prices=cleaned, report=report)
 
 
 def extract_and_clean_prices(
     assets: Sequence[str],
     source: str = "yahoo",
-    start_date: str = "2024-01-01",
+    start_date: str | None = None,
     end_date: str | None = None,
     csv_path: str | Path | None = None,
     max_ffill_days: int = 3,
@@ -301,8 +360,17 @@ def extract_and_clean_prices(
 ) -> ExtractionResult:
     """Pull raw historical prices from the requested source and clean them."""
     tickers = _validate_assets(assets)
+    if not isinstance(source, str):
+        raise ValueError("source must be a string.")
+    _dates(start_date, end_date)
+    _integer(seed, 0, "seed")
+    _integer(max_ffill_days, 0, "max_ffill_days")
+    _integer(min_observations, 2, "min_observations")
     normalized_source = source.strip().lower()
 
+    if start_date is None and normalized_source != "csv":
+        start_date = "2024-01-01"
+        _dates(start_date, end_date)
     if normalized_source == "yahoo":
         raw = pull_yahoo_raw_prices(tickers, start_date=start_date, end_date=end_date)
         report_source = "yahoo"
@@ -334,10 +402,12 @@ def extract_and_clean_prices(
         min_observations=min_observations,
         source=report_source,
         is_synthetic=is_synthetic,
+        start_date=start_date,
+        end_date=end_date,
     )
 
     if output_csv is not None:
-        out_path = Path(output_csv)
+        out_path = _path(output_csv)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         result.prices.to_csv(out_path, index_label="Date")
 
@@ -362,13 +432,13 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--start",
-        default="2024-01-01",
-        help="Start date in YYYY-MM-DD format (default: 2024-01-01).",
+        default=None,
+        help="Start date in YYYY-MM-DD format (default: CSV beginning or 2024-01-01).",
     )
     parser.add_argument(
         "--end",
         default=None,
-        help="Optional end date in YYYY-MM-DD format.",
+        help="Exclusive end date in YYYY-MM-DD format.",
     )
     parser.add_argument(
         "--csv-path",
@@ -379,7 +449,7 @@ def _parse_args() -> argparse.Namespace:
         "--max-ffill-days",
         type=int,
         default=3,
-        help="Max consecutive interior NaN days to forward-fill (default: 3).",
+        help="Max consecutive NaN days to forward-fill (default: 3).",
     )
     parser.add_argument(
         "--min-observations",
@@ -401,8 +471,7 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args: argparse.Namespace) -> None:
     result = extract_and_clean_prices(
         assets=args.assets,
         source=args.source,
@@ -416,7 +485,7 @@ def main() -> None:
     )
     report = result.report
     if report.is_synthetic:
-        print("WARNING: SYNTHETIC SAMPLE DATA — NOT REAL MARKET PRICES")
+        logging.warning("SYNTHETIC SAMPLE DATA — NOT REAL MARKET PRICES")
     print(f"Source: {report.source}")
     print(f"Assets: {', '.join(report.assets)}")
     print(f"Date range: {report.start_date} to {report.end_date}")
@@ -429,6 +498,26 @@ def main() -> None:
         f"incomplete dropped: {report.dropped_incomplete_rows})"
     )
     print(f"Saved cleaned prices to: {Path(args.output)}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting %s with %s", __file__, vars(args))
+    try:
+        _run(args)
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        KeyError,
+        ArithmeticError,
+        csv.Error,
+    ) as exc:
+        logging.error("Failed %s: %s", __file__, exc)
+        raise SystemExit(1) from None
+    logging.info("Completed %s", __file__)
 
 
 if __name__ == "__main__":

@@ -95,3 +95,24 @@ draw). Put all those daily losses into a histogram: **95% VaR** is the line
 with 5% of the bars to its right, and **99% VaR** is the line with 1% of the
 bars to its right. Notice also that Stock B rising cushioned Stock A's drop —
 that is **diversification** reducing VaR directly through joint returns.
+
+## 5. Timing and limitations
+
+This is a single estimate at the last available close. There is no rolling
+backtest. The extractor filters to the requested dates before filling gaps.
+The end date is excluded. For a past estimate, pass only prices through that
+close to the risk engine. Neither the exposures nor the fitted distribution
+may use later prices.
+
+After removing dates with no valid quotes, each asset can carry its last
+price forward for up to three observations, even at the end. The engine
+logs adjustments and reports counts. It never fills from a later price.
+Remaining incomplete dates are dropped. Stale prices can mute volatility
+and returns across dropped dates may span multiple sessions.
+
+For n sorted losses, interpolate between the two observations surrounding
+zero-based rank (n − 1) × confidence. Report zero if this gives a gain.
+Percentages use absolute net portfolio value, so near-offsetting positions
+can produce large percentages. Monte Carlo uses sample covariance and
+allows perfectly correlated assets. Normal log returns can understate
+extreme events. Neither method predicts the size of losses beyond VaR.

@@ -1,22 +1,22 @@
 {
   "data_cleaning": {
-    "source": "yahoo",
-    "is_synthetic": false,
+    "source": "synthetic_sample",
+    "is_synthetic": true,
     "assets": [
       "AAPL",
       "MSFT",
       "JPM",
       "GLD"
     ],
-    "raw_rows": 746,
-    "cleaned_rows": 746,
+    "raw_rows": 504,
+    "cleaned_rows": 504,
     "dropped_all_nan_rows": 0,
     "duplicate_dates_removed": 0,
     "non_positive_entries_nullified": 0,
     "forward_filled_cells": 0,
     "dropped_incomplete_rows": 0,
-    "start_date": "2024-01-02",
-    "end_date": "2026-12-21"
+    "start_date": "2024-01-01",
+    "end_date": "2025-12-04"
   },
   "var_result": {
     "method": "historical",
@@ -33,32 +33,32 @@
       "GLD": 150.0
     },
     "latest_prices": {
-      "AAPL": 342.010009765625,
-      "MSFT": 458.760009765625,
-      "JPM": 305.92999267578125,
-      "GLD": 331.2900085449219
+      "AAPL": 472.37716205078226,
+      "MSFT": 304.52070712516274,
+      "JPM": 145.6681247166986,
+      "GLD": 287.001665803525
     },
     "position_values": {
-      "AAPL": 34201.0009765625,
-      "MSFT": 36700.80078125,
-      "JPM": 36711.59912109375,
-      "GLD": 49693.50128173828
+      "AAPL": 47237.71620507823,
+      "MSFT": 24361.65657001302,
+      "JPM": 17480.174966003833,
+      "GLD": 43050.24987052875
     },
-    "portfolio_value": 157306.90216064453,
-    "as_of_date": "2026-12-21",
-    "num_historical_returns": 745,
-    "num_scenarios": 745,
+    "portfolio_value": 132129.79761162383,
+    "as_of_date": "2025-12-04",
+    "num_historical_returns": 503,
+    "num_scenarios": 503,
     "confidence_levels": [
       0.95,
       0.99
     ],
     "var_1day_usd": {
-      "95%": 2282.5852361328125,
-      "99%": 4278.9096611526675
+      "95%": 2827.859737576994,
+      "99%": 4085.1546624931498
     },
     "var_1day_pct_of_portfolio": {
-      "95%": 1.451039467932435,
-      "99%": 2.7201029340613236
+      "95%": 2.1402134784835387,
+      "99%": 3.0917739498102184
     }
   },
   "artifacts": {

@@ -179,3 +179,71 @@ def test_var_engine_does_not_import_data_engine_or_yfinance() -> None:
     imports = _imported_module_names(SRC_DIR / "var_engine.py")
     assert "market_data_engine" not in imports
     assert "yfinance" not in imports
+
+
+def test_units_short_position_and_interpolated_loss():
+    # Latest positions are 2 x $90 and -1 x $50.
+    # Joint moves (-10%, +25%) and (0%, 0%) give losses $30.50 and $0.
+    prices = pd.DataFrame(
+        {"B": [40, 50, 50], "A": [100, 90, 90]}, index=pd.date_range("2024-01-01", periods=3)
+    )
+    result = ve.estimate_portfolio_var(["A", "B"], {"A": 2, "B": -1}, prices)
+    assert result.portfolio_value == 130
+    np.testing.assert_allclose(result.losses, [30.5, 0])
+    assert result.var_by_confidence == pytest.approx({0.95: 28.975, 0.99: 30.195})
+
+
+def test_normal_simple_returns_match_closed_form_loss_quantiles():
+    # $1,000 invested with mean 0.1% and sigma 2% gives N(-1, 20^2) losses.
+    returns = pd.DataFrame({"A": np.random.default_rng(42).normal(0.001, 0.02, 200_000)})
+    losses = ve.simulate_portfolio_losses(returns, pd.Series({"A": 1000}))
+    assert ve.calculate_var(losses) == pytest.approx(
+        {0.95: 31.89707254, 0.99: 45.52695748}, abs=0.5
+    )
+
+
+def test_gains_and_flat_market_have_zero_loss_var():
+    for losses in ([-10, -5], [0, 0]):
+        assert ve.calculate_var(losses) == {0.95: 0, 0.99: 0}
+
+
+@pytest.mark.parametrize("level", [0, 1, -1, 1.1, np.nan, np.inf, True, "0.95", None])
+def test_strict_confidence(level):
+    with pytest.raises(ValueError):
+        ve.calculate_var([10], [level])
+
+
+@pytest.mark.parametrize("values", [[], [100], [100, -1], [True, False], [1, np.inf]])
+def test_invalid_price_history(values):
+    with pytest.raises(ValueError):
+        ve.compute_daily_returns(
+            pd.DataFrame({"A": values}, index=pd.date_range("2024-01-01", periods=len(values)))
+        )
+
+
+def test_large_finite_position_and_overflow():
+    assert ve.compute_position_values(["A"], {"A": 1e150}, {"A": 1e100})["A"] == pytest.approx(
+        1e250
+    )
+    with pytest.raises(ValueError, match="finite"):
+        ve.compute_position_values(["A"], {"A": 1e308}, {"A": 10})
+
+
+def test_monte_carlo_accepts_singular_but_rejects_indefinite_covariance(monkeypatch):
+    returns = pd.DataFrame({"A": [0.01, -0.01], "B": [0.01, -0.01]})
+    pos = pd.Series({"A": 100, "B": -100})
+    losses = ve.simulate_portfolio_losses(returns, pos, "monte_carlo")
+    np.testing.assert_allclose(losses, 0, atol=1e-7)
+    monkeypatch.setattr(np, "cov", lambda *a, **kw: np.array([[1.0, 2.0], [2.0, 1.0]]))
+    with pytest.raises(ValueError, match="positive semi-definite"):
+        ve.simulate_portfolio_losses(returns, pos, "monte_carlo")
+
+
+def test_monte_carlo_requires_two_returns_and_explicit_valid_seed():
+    pos = pd.Series({"A": 100})
+    with pytest.raises(ValueError, match="2 historical"):
+        ve.simulate_portfolio_losses(pd.DataFrame({"A": [0.01]}), pos, "monte_carlo")
+    with pytest.raises(ValueError, match="seed"):
+        ve.simulate_portfolio_losses(
+            pd.DataFrame({"A": [0.01, 0.02]}), pos, "monte_carlo", seed=None
+        )

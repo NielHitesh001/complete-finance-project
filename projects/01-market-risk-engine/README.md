@@ -14,7 +14,7 @@ The two modules are kept intentionally separate:
   explicitly-labeled `synthetic`), preserving exact requested asset column
   order, normalizing dates, removing duplicates, nullifying non-positive prices,
   dropping all-`NaN` rows (e.g., holidays or unsettled trailing days),
-  forward-filling short interior gaps, and writing a clean CSV. Does **not**
+  forward-filling up to three consecutive missing observations per asset (including trailing gaps), and writing a clean CSV. Does **not**
   import `var_engine`.
 - **`src/var_engine.py`** (*Market Risk Engine*) — Computes daily simple returns,
   revalues current portfolio holdings under simulated 1-day market moves
@@ -24,7 +24,7 @@ The two modules are kept intentionally separate:
   `yfinance`.
 - **`src/run.py`** — End-to-end runner that wires both modules together.
 
-## Inputs
+## Input & Data Provenance
 
 Default input configuration: [`data/portfolio.json`](data/portfolio.json)
 
@@ -42,7 +42,30 @@ Default input configuration: [`data/portfolio.json`](data/portfolio.json)
 }
 ```
 
-## Outputs
+- **Real historical market data (`--source yahoo`)**: pulls **real**
+  auto-adjusted daily closing prices from Yahoo Finance via `yfinance` (approved
+  public historical price source for Project 1). If Yahoo Finance fails or is
+  unreachable, the script raises an explicit error instead of silently falling
+  back to synthetic data.
+- **CSV (`--source csv --csv-path <file>`)**: loads user-supplied historical
+  daily prices from a CSV file.
+- **Synthetic (default `--source synthetic`)**: generates clearly-labeled synthetic
+  correlated geometric Brownian motion data for offline runs (`SYNTHETIC
+  SAMPLE DATA — NOT REAL MARKET PRICES`).
+- **Unit tests (`pytest`)**: run 100% offline using deterministic synthetic
+  fixtures.
+
+Both synthetic prices and Monte Carlo use seed=42 by default. The synthetic
+sample spans up to 504 weekdays. The start date is inclusive and the end
+date exclusive across sources. CSV input needs a date column (Date or first)
+and a unique column per ticker. Use consistent USD closes. CSV provenance
+is the caller's responsibility. The standalone extractor defaults to Yahoo.
+
+Daily arithmetic returns drive P&L. Monte Carlo fits log returns and converts
+draws back to arithmetic returns. Loss is negative P&L. Reported VaR uses
+linear interpolation at rank (n − 1) × confidence, floored at zero.
+
+## Output
 
 Running `python src/run.py` (or `python -m src.run`) writes into `output/`:
 
@@ -54,22 +77,7 @@ Running `python src/run.py` (or `python -m src.run`) writes into `output/`:
   losses with `$0` break-even line, **95% VaR** and **99% VaR** markers, shaded
   tail regions, and summary box.
 
-## Data Provenance
-
-- **Real historical market data (default `--source yahoo`)**: pulls **real**
-  auto-adjusted daily closing prices from Yahoo Finance via `yfinance` (approved
-  public historical price source for Project 1). If Yahoo Finance fails or is
-  unreachable, the script raises an explicit error instead of silently falling
-  back to synthetic data.
-- **CSV (`--source csv --csv-path <file>`)**: loads user-supplied historical
-  daily prices from a CSV file.
-- **Synthetic (`--source synthetic`)**: generates clearly-labeled synthetic
-  correlated geometric Brownian motion data for offline runs (`SYNTHETIC
-  SAMPLE DATA — NOT REAL MARKET PRICES`).
-- **Unit tests (`pytest`)**: run 100% offline using deterministic synthetic
-  fixtures.
-
-## Environment Note
+### Environment
 
 Use `python` and `pytest` from Anaconda Python 3.13 (which includes `numpy`,
 `pandas`, `matplotlib`, `yfinance`, and `pytest`). On this machine, bare
@@ -78,7 +86,9 @@ packages.
 
 ## How to Run
 
-### 1. Run end-to-end (real Yahoo Finance data, Historical Simulation)
+Install with `python -m pip install -r requirements.txt`. See `python src/run.py --help` for flags.
+
+### 1. Run end-to-end (offline synthetic prices, historical simulation)
 ```bash
 python src/run.py
 # Or as a module:
@@ -93,8 +103,8 @@ python src/run.py --method monte_carlo --simulations 10000 --seed 42
 # Custom CSV price file
 python src/run.py --source csv --csv-path path/to/raw_prices.csv
 
-# Offline synthetic sample run (clearly labeled)
-python src/run.py --source synthetic --method historical
+# Real adjusted closes via Yahoo Finance
+python src/run.py --source yahoo
 ```
 
 ### 3. Run each module standalone

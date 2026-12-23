@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 
-try:
-    from src.market_data_engine import extract_and_clean_prices
-    from src.var_engine import estimate_portfolio_var, plot_loss_distribution
-except ModuleNotFoundError:
+if __package__:
+    from .market_data_engine import extract_and_clean_prices
+    from .var_engine import estimate_portfolio_var, plot_loss_distribution
+else:
     from market_data_engine import extract_and_clean_prices
     from var_engine import estimate_portfolio_var, plot_loss_distribution
 
@@ -32,8 +33,8 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--source",
         choices=("yahoo", "csv", "synthetic"),
-        default="yahoo",
-        help="Historical price source (default: yahoo).",
+        default="synthetic",
+        help="Historical price source (default: synthetic).",
     )
     parser.add_argument(
         "--csv-path",
@@ -66,14 +67,17 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args: argparse.Namespace) -> None:
     portfolio_path = Path(args.portfolio)
     portfolio = json.loads(portfolio_path.read_text(encoding="utf-8"))
+    if not isinstance(portfolio, dict) or not {"assets", "units_held"} <= portfolio.keys():
+        raise ValueError("Portfolio JSON requires assets and units_held.")
 
+    if args.csv_path is not None and args.source != "csv":
+        raise ValueError("--csv-path requires --source csv.")
     assets = portfolio["assets"]
     units_held = portfolio["units_held"]
-    start_date = portfolio.get("start_date", "2024-01-01")
+    start_date = portfolio.get("start_date")
     end_date = portfolio.get("end_date")
 
     output_dir = Path(args.output_dir)
@@ -104,7 +108,9 @@ def main() -> None:
         num_simulations=args.simulations,
         seed=args.seed,
     )
-    saved_chart = plot_loss_distribution(var_result, chart_path)
+    saved_chart = plot_loss_distribution(
+        var_result, chart_path, synthetic=clean_report.is_synthetic
+    )
 
     report_payload = {
         "data_cleaning": clean_report.to_dict(),
@@ -115,13 +121,13 @@ def main() -> None:
             "var_report_json": str(var_report_path.resolve()),
         },
     }
-    var_report_path.write_text(json.dumps(report_payload, indent=2), encoding="utf-8")
+    var_report_path.write_text(
+        json.dumps(report_payload, indent=2, allow_nan=False), encoding="utf-8"
+    )
 
     # Console report
     if clean_report.is_synthetic:
-        print("=" * 68)
-        print("WARNING: SYNTHETIC SAMPLE DATA — NOT REAL MARKET PRICES")
-        print("=" * 68)
+        logging.warning("SYNTHETIC SAMPLE DATA — NOT REAL MARKET PRICES")
 
     print("Project 1 — Market Risk Engine (1-Day Value at Risk)")
     print("-" * 68)
@@ -157,6 +163,18 @@ def main() -> None:
     print(f"Cleaned prices   : {cleaned_prices_path.resolve()}")
     print(f"VaR report JSON  : {var_report_path.resolve()}")
     print(f"Loss dist chart  : {saved_chart}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting %s with %s", __file__, vars(args))
+    try:
+        _run(args)
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError, ArithmeticError) as exc:
+        logging.error("Failed %s: %s", __file__, exc)
+        raise SystemExit(1) from None
+    logging.info("Completed %s", __file__)
 
 
 if __name__ == "__main__":
