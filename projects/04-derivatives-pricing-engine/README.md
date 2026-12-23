@@ -22,6 +22,9 @@ statistics libraries are used.
 | `vega` | $\partial V / \partial \sigma$ | Per `+1.00` (100 vol pts); divide by `100` for `+1%` vol |
 | `theta` | $-\partial V / \partial T$ | Annualized calendar time decay; divide by `365` for 1-day decay |
 
+For example, OPT-01 has raw vega 8.813415. Its sensitivity per one
+volatility point (20% to 21%) is approximately $0.088134. Theta is annual.
+
 ## Input & Data Provenance
 
 Default input: [`data/sample_instruments.json`](data/sample_instruments.json)
@@ -31,7 +34,16 @@ Default input: [`data/sample_instruments.json`](data/sample_instruments.json)
   premium, discount, zero-coupon, and annual spot-curve). Not live market
   quotes.
 
-## Outputs
+For custom JSON, supply a nonempty set of instruments in `options` and/or
+`bonds` arrays with unique text `instrument_id` values. Use numeric rates
+as fractions and maturities in years. Use positive spots, strikes and face
+values. Option maturity, dividend yield, volatility and coupons may be zero.
+Each bond needs an integral number of payment periods and exactly one flat
+yield or period-matched spot curve. Both frequency and schedule length are
+limited to 1,000,000 to bound memory use. Pricing is deterministic and
+uses no random inputs.
+
+## Output
 
 Running `python src/run.py` prints both valuation tables and writes:
 
@@ -42,6 +54,9 @@ Running `python src/run.py` prints both valuation tables and writes:
 ## How to Run
 
 ```bash
+python -m pip install -r requirements.txt
+python src/run.py --help
+
 # Run end-to-end pricing
 python src/run.py
 # Or as a module:

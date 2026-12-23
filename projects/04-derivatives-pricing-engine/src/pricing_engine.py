@@ -24,6 +24,7 @@ SQRT_2 = math.sqrt(2.0)
 
 def normal_pdf(x: float) -> float:
     """Standard normal probability density function phi(x)."""
+    x = _validate_finite_float(x, "x")
     return INV_SQRT_2PI * math.exp(-0.5 * x * x)
 
 
@@ -33,20 +34,19 @@ def normal_cdf(x: float) -> float:
     Uses ``math.erfc(-x / sqrt(2)) / 2`` to avoid catastrophic cancellation in
     deep negative tails.
     """
+    x = _validate_finite_float(x, "x")
     return 0.5 * math.erfc(-x / SQRT_2)
 
 
 def _validate_finite_float(value: float, field_name: str) -> float:
-    if isinstance(value, bool):
-        raise ValueError(f"{field_name} must be a finite number; got {value!r}.")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field_name} must be a finite number.")
     try:
         numeric = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"{field_name} must be a finite number; got {value!r}."
-        ) from exc
+    except OverflowError as exc:
+        raise ValueError(f"{field_name} must be a finite number.") from exc
     if not math.isfinite(numeric):
-        raise ValueError(f"{field_name} must be a finite number; got {value!r}.")
+        raise ValueError(f"{field_name} must be a finite number.")
     return numeric
 
 
@@ -85,9 +85,7 @@ class OptionType(str, Enum):
         try:
             return cls(value.strip().upper())
         except ValueError as exc:
-            raise ValueError(
-                f"option_type must be 'CALL' or 'PUT'; got {value!r}."
-            ) from exc
+            raise ValueError(f"option_type must be 'CALL' or 'PUT'; got {value!r}.") from exc
 
 
 @dataclass(frozen=True)
@@ -161,8 +159,8 @@ def price_european_option(
     r = _validate_finite_float(rate, "rate")
     q = _validate_non_negative_float(dividend_yield, "dividend_yield")
 
+    sigma = _validate_non_negative_float(volatility, "volatility")
     if t == 0.0:
-        sigma = _validate_non_negative_float(volatility, "volatility")
         if parsed_type is OptionType.CALL:
             price = max(s - k, 0.0)
             delta = 1.0 if s > k else (0.5 if s == k else 0.0)
@@ -184,40 +182,50 @@ def price_european_option(
             theta=0.0,
         )
 
-    sigma = _validate_positive_float(volatility, "volatility")
     sqrt_t = math.sqrt(t)
-    vol_sqrt_t = sigma * sqrt_t
+    width = _validate_finite_float(sigma * sqrt_t, "volatility times sqrt(maturity)")
+    try:
+        df_r = math.exp(-r * t)
+        df_q = math.exp(-q * t)
+    except OverflowError as exc:
+        raise ValueError("Option discount factor exceeds numeric range.") from exc
+    discounted_s = _validate_positive_float(s * df_q, "discounted spot")
+    discounted_k = _validate_positive_float(k * df_r, "discounted strike")
+    sign = 1 if parsed_type is OptionType.CALL else -1
 
-    d1 = (math.log(s / k) + (r - q + 0.5 * sigma * sigma) * t) / vol_sqrt_t
-    d2 = d1 - vol_sqrt_t
-
-    df_r = math.exp(-r * t)
-    df_q = math.exp(-q * t)
-    pdf_d1 = normal_pdf(d1)
-
-    if parsed_type is OptionType.CALL:
-        cdf_d1 = normal_cdf(d1)
-        cdf_d2 = normal_cdf(d2)
-        price = s * df_q * cdf_d1 - k * df_r * cdf_d2
-        delta = df_q * cdf_d1
-        theta = (
-            -(s * df_q * pdf_d1 * sigma) / (2.0 * sqrt_t)
-            - r * k * df_r * cdf_d2
-            + q * s * df_q * cdf_d1
-        )
+    if width == 0:
+        # Deterministic discounted payoff. At the kink use the midpoint
+        # slope and the right derivative with respect to volatility.
+        intrinsic = sign * (discounted_s - discounted_k)
+        weight = 0.5 if intrinsic == 0 else float(intrinsic > 0)
+        price = max(0.0, intrinsic)
+        delta = sign * df_q * weight
+        gamma = 0.0
+        vega = discounted_s * INV_SQRT_2PI * sqrt_t if intrinsic == 0 else 0.0
+        theta = sign * weight * (q * discounted_s - r * discounted_k)
     else:
-        cdf_neg_d1 = normal_cdf(-d1)
-        cdf_neg_d2 = normal_cdf(-d2)
-        price = k * df_r * cdf_neg_d2 - s * df_q * cdf_neg_d1
-        delta = -df_q * cdf_neg_d1
-        theta = (
-            -(s * df_q * pdf_d1 * sigma) / (2.0 * sqrt_t)
-            + r * k * df_r * cdf_neg_d2
-            - q * s * df_q * cdf_neg_d1
+        # Avoid underflow/overflow in S/K, retaining precision near the strike.
+        log_ratio = math.log1p((s - k) / k) if k / 2 < s < 2 * k else math.log(s) - math.log(k)
+        m = (log_ratio + (r - q) * t) / width
+        d1, d2 = m + width / 2, m - width / 2
+        # A saturated tail has zero density at machine precision.
+        density = normal_pdf(d1) if math.isfinite(d1) else 0.0
+        n1 = normal_cdf(sign * d1) if math.isfinite(d1) else float(sign * d1 > 0)
+        n2 = normal_cdf(sign * d2) if math.isfinite(d2) else float(sign * d2 > 0)
+        price = sign * (discounted_s * n1 - discounted_k * n2)
+        if m == 0:
+            # At forward parity, subtracting nearly equal CDFs loses small premiums.
+            price = discounted_s * math.erf(width / (2 * SQRT_2))
+        price = max(price, sign * (discounted_s - discounted_k), 0.0)
+        delta = sign * df_q * n1
+        gamma = df_q * density / width / s
+        vega = discounted_s * density * sqrt_t
+        theta = -(discounted_s * density * sigma) / (2 * sqrt_t) + sign * (
+            q * discounted_s * n1 - r * discounted_k * n2
         )
 
-    gamma = (df_q * pdf_d1) / (s * vol_sqrt_t)
-    vega = s * df_q * sqrt_t * pdf_d1
+    if not all(math.isfinite(x) for x in (price, delta, gamma, vega, theta)):
+        raise ValueError("Option price or Greeks exceed numeric range.")
 
     return OptionValuation(
         option_type=parsed_type.value,
@@ -255,6 +263,9 @@ def price_bond_dcf(
     t = _validate_positive_float(maturity, "maturity")
     freq = _validate_positive_int(payments_per_year, "payments_per_year")
 
+    # Each period materializes a separate cash-flow record.
+    if freq > 1_000_000 or t * freq > 1_000_000:
+        raise ValueError("Bond frequency and schedule cannot exceed 1,000,000 periods.")
     exact_periods = t * freq
     n_periods = int(round(exact_periods))
     if n_periods < 1 or abs(exact_periods - n_periods) > 1e-9:
@@ -264,27 +275,25 @@ def price_bond_dcf(
         )
 
     if (yield_rate is None) == (spot_rates is None):
-        raise ValueError(
-            "Provide exactly one of yield_rate or spot_rates (not both, not neither)."
-        )
+        raise ValueError("Provide exactly one of yield_rate or spot_rates (not both, not neither).")
 
     flat_yield: float | None = None
     curve: tuple[float, ...] | None = None
     if yield_rate is not None:
         flat_yield = _validate_finite_float(yield_rate, "yield_rate")
     else:
-        assert spot_rates is not None
+        if not isinstance(spot_rates, Sequence) or isinstance(spot_rates, (str, bytes)):
+            raise ValueError("spot_rates must be a sequence of numeric rates.")
         if len(spot_rates) != n_periods:
             raise ValueError(
                 f"spot_rates length ({len(spot_rates)}) must match number of coupon "
                 f"periods ({n_periods})."
             )
         curve = tuple(
-            _validate_finite_float(val, f"spot_rates[{idx}]")
-            for idx, val in enumerate(spot_rates)
+            _validate_finite_float(val, f"spot_rates[{idx}]") for idx, val in enumerate(spot_rates)
         )
 
-    coupon_payment = (c_rate * fv) / freq
+    coupon_payment = _validate_finite_float((c_rate / freq) * fv, "coupon payment")
     schedule: list[BondCashFlow] = []
     total_pv = 0.0
 
@@ -297,9 +306,14 @@ def price_bond_dcf(
                 f"Discount factor denominator 1 + rate/payments_per_year must be > 0 "
                 f"at period {period}; got {per_period_factor!r}."
             )
-        discount_factor = 1.0 / (per_period_factor ** period)
+        try:
+            discount_factor = per_period_factor ** (-period)
+        except OverflowError as exc:
+            raise ValueError(f"Discount factor overflow at period {period}.") from exc
+        if discount_factor == 0:
+            raise ValueError(f"Discount factor underflow at period {period}.")
         pv = cash_flow * discount_factor
-        total_pv += pv
+        total_pv = _validate_finite_float(total_pv + pv, "bond present value")
         schedule.append(
             BondCashFlow(
                 period=period,

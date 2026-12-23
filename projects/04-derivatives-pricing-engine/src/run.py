@@ -10,12 +10,13 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import logging
 from pathlib import Path
 from typing import Mapping, Sequence
 
-try:
-    from src.pricing_engine import price_bond_dcf, price_european_option
-except ModuleNotFoundError:
+if __package__:
+    from .pricing_engine import price_bond_dcf, price_european_option
+else:
     from pricing_engine import price_bond_dcf, price_european_option
 
 
@@ -116,23 +117,66 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _validate_payload(payload: object) -> None:
+    if not isinstance(payload, dict):
+        raise ValueError("Expected a JSON object with options or bonds.")
+    if "data_type" in payload and (
+        not isinstance(payload["data_type"], str) or not payload["data_type"].strip()
+    ):
+        raise ValueError("data_type must be a nonempty string.")
+    seen = set()
+    for group in ("options", "bonds"):
+        specs = payload.get(group, [])
+        if not isinstance(specs, list):
+            raise ValueError(f"{group} must be an array.")
+        for index, spec in enumerate(specs):
+            if not isinstance(spec, dict):
+                raise ValueError(f"{group}[{index}] must be an object.")
+            name = spec.get("instrument_id")
+            if (
+                not isinstance(name, str)
+                or not name.strip()
+                or name != name.strip()
+                or name in seen
+            ):
+                raise ValueError(f"{group}[{index}] needs a unique, nonblank instrument_id.")
+            seen.add(name)
+            if not isinstance(spec.get("description", ""), str):
+                raise ValueError(f"{name} needs a text description.")
+    if not seen:
+        raise ValueError("Provide at least one option or bond.")
+
+
+def _run(args: argparse.Namespace) -> None:
+    if not args.input.strip() or not args.output_dir.strip():
+        raise ValueError("Input and output paths must be nonempty.")
     input_path = Path(args.input)
     payload = json.loads(input_path.read_text(encoding="utf-8"))
-    data_type = str(payload.get("data_type", "UNKNOWN"))
+    _validate_payload(payload)
+    data_type = payload.get("data_type", "UNKNOWN")
+    logging.info(
+        "Pricing %d options and %d bonds (%s)",
+        len(payload.get("options", [])),
+        len(payload.get("bonds", [])),
+        data_type,
+    )
 
     option_rows: list[dict[str, object]] = []
     for spec in payload.get("options", []):
-        val = price_european_option(
-            option_type=spec["option_type"],
-            spot=spec["spot"],
-            strike=spec["strike"],
-            maturity=spec["maturity"],
-            volatility=spec["volatility"],
-            rate=spec["rate"],
-            dividend_yield=spec.get("dividend_yield", 0.0),
-        )
+        try:
+            val = price_european_option(
+                option_type=spec["option_type"],
+                spot=spec["spot"],
+                strike=spec["strike"],
+                maturity=spec["maturity"],
+                volatility=spec["volatility"],
+                rate=spec["rate"],
+                dividend_yield=spec.get("dividend_yield", 0.0),
+            )
+        except KeyError as exc:
+            raise ValueError(f"{spec['instrument_id']} missing required field {exc}") from exc
+        except ValueError as exc:
+            raise ValueError(f"{spec['instrument_id']} failed pricing, {exc}") from exc
         row = val.to_dict()
         row["instrument_id"] = spec["instrument_id"]
         for key in ("price", "delta", "gamma", "vega", "theta"):
@@ -143,19 +187,20 @@ def main() -> None:
     for spec in payload.get("bonds", []):
         yield_rate = spec.get("yield_rate")
         spot_rates = spec.get("spot_rates")
-        val = price_bond_dcf(
-            face_value=spec["face_value"],
-            coupon_rate=spec["coupon_rate"],
-            maturity=spec["maturity"],
-            yield_rate=yield_rate,
-            payments_per_year=spec.get("payments_per_year", 2),
-            spot_rates=spot_rates,
-        )
-        basis = (
-            f"flat {float(yield_rate):.2%}"
-            if yield_rate is not None
-            else "spot curve"
-        )
+        try:
+            val = price_bond_dcf(
+                face_value=spec["face_value"],
+                coupon_rate=spec["coupon_rate"],
+                maturity=spec["maturity"],
+                yield_rate=yield_rate,
+                payments_per_year=spec.get("payments_per_year", 2),
+                spot_rates=spot_rates,
+            )
+        except KeyError as exc:
+            raise ValueError(f"{spec['instrument_id']} missing required field {exc}") from exc
+        except ValueError as exc:
+            raise ValueError(f"{spec['instrument_id']} failed pricing, {exc}") from exc
+        basis = f"flat {float(yield_rate):.2%}" if yield_rate is not None else "spot curve"
         bond_rows.append(
             {
                 "instrument_id": spec["instrument_id"],
@@ -177,9 +222,7 @@ def main() -> None:
     _write_csv(bonds_path, BOND_COLUMNS, bond_rows)
 
     if "SYNTHETIC" in data_type.upper():
-        print("=" * 72)
-        print("NOTICE: SYNTHETIC SAMPLE INSTRUMENTS — NOT LIVE MARKET QUOTES")
-        print("=" * 72)
+        logging.warning("SYNTHETIC SAMPLE INSTRUMENTS — NOT LIVE MARKET QUOTES")
 
     print("Project 4 — Derivatives Pricing Engine (Direct Math)")
     print("-" * 72)
@@ -195,6 +238,18 @@ def main() -> None:
     print()
     print(f"Saved option valuations : {options_path.resolve()}")
     print(f"Saved bond valuations   : {bonds_path.resolve()}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting pricing from %s to %s", args.input, args.output_dir)
+    try:
+        _run(args)
+    except (OSError, ValueError, csv.Error, ArithmeticError) as exc:
+        logging.error("Pricing failed for %s: %s", args.input, exc)
+        raise SystemExit(1) from None
+    logging.info("Pricing complete")
 
 
 if __name__ == "__main__":

@@ -92,8 +92,11 @@ def test_put_call_parity_and_bs_pde(
 
 @pytest.mark.parametrize("option_type", ["CALL", "PUT"])
 @pytest.mark.parametrize("q", [0.0, 0.02])
-def test_greeks_match_central_finite_differences(option_type: str, q: float) -> None:
-    s, k, t, vol, r = 105.0, 100.0, 0.75, 0.28, 0.045
+@pytest.mark.parametrize(
+    "s,k,t,vol,r",
+    [(105, 100, 0.75, 0.28, 0.045), (75, 90, 2, 0.42, -0.01), (110, 100, 0.25, 0.3, 0.07)],
+)
+def test_greeks_match_central_finite_differences(option_type, q, s, k, t, vol, r) -> None:
     base = price_european_option(option_type, s, k, t, vol, r, dividend_yield=q)
 
     ds = 1e-4 * s
@@ -155,7 +158,7 @@ def test_bond_dcf_par_premium_discount_zero_and_spot_curve() -> None:
     assert discount.price < 1000.0
 
     zero_cpn = price_bond_dcf(1000.0, 0.0, 3.0, yield_rate=0.042, payments_per_year=2)
-    assert zero_cpn.price == pytest.approx(1000.0 / (1.021 ** 6), abs=1e-10)
+    assert zero_cpn.price == pytest.approx(1000.0 / (1.021**6), abs=1e-10)
 
     zero_yield = price_bond_dcf(1000.0, 0.04, 2.0, yield_rate=0.0, payments_per_year=2)
     assert zero_yield.price == pytest.approx(1000.0 + 4 * 20.0, abs=1e-10)
@@ -167,12 +170,7 @@ def test_bond_dcf_par_premium_discount_zero_and_spot_curve() -> None:
         payments_per_year=1,
         spot_rates=[0.035, 0.040, 0.044, 0.047],
     )
-    expected_spot = (
-        50.0 / 1.035
-        + 50.0 / (1.040 ** 2)
-        + 50.0 / (1.044 ** 3)
-        + 1050.0 / (1.047 ** 4)
-    )
+    expected_spot = 50.0 / 1.035 + 50.0 / (1.040**2) + 50.0 / (1.044**3) + 1050.0 / (1.047**4)
     assert spot_bond.price == pytest.approx(expected_spot, abs=1e-10)
 
 
@@ -182,7 +180,7 @@ def test_input_validation_errors() -> None:
     with pytest.raises(ValueError, match="spot"):
         price_european_option("CALL", 0.0, 100.0, 1.0, 0.2, 0.05)
     with pytest.raises(ValueError, match="volatility"):
-        price_european_option("CALL", 100.0, 100.0, 1.0, 0.0, 0.05)
+        price_european_option("CALL", 100.0, 100.0, 1.0, -0.01, 0.05)
     with pytest.raises(ValueError, match="maturity"):
         price_european_option("CALL", 100.0, 100.0, -0.1, 0.2, 0.05)
     with pytest.raises(ValueError, match="strike"):
@@ -191,7 +189,9 @@ def test_input_validation_errors() -> None:
     with pytest.raises(ValueError, match="exactly one"):
         price_bond_dcf(1000.0, 0.05, 2.0, yield_rate=None, spot_rates=None)
     with pytest.raises(ValueError, match="exactly one"):
-        price_bond_dcf(1000.0, 0.05, 2.0, yield_rate=0.05, payments_per_year=1, spot_rates=[0.04, 0.05])
+        price_bond_dcf(
+            1000.0, 0.05, 2.0, yield_rate=0.05, payments_per_year=1, spot_rates=[0.04, 0.05]
+        )
     with pytest.raises(ValueError, match="spot_rates length"):
         price_bond_dcf(1000.0, 0.05, 2.0, payments_per_year=1, spot_rates=[0.04])
     with pytest.raises(ValueError, match="positive integer number of coupon periods"):
@@ -232,3 +232,118 @@ def test_sample_instruments_dataset_prices_cleanly() -> None:
             spot_rates=bnd.get("spot_rates"),
         )
         assert val.price > 0.0
+
+
+def test_openstax_semiannual_discount_bond():
+    # Principles of Finance 2e, section 10.2. 30 coupons of 20, yield 2.5% per period.
+    # Annuity plus principal = 800 + 200 / 1.025^30.
+    bond = price_bond_dcf(1000, 0.04, 15, 0.05)
+    assert bond.price == pytest.approx(895.3485370361943, abs=1e-10)
+    assert len(bond.cash_flows) == 30
+    assert bond.cash_flows[-1].cash_flow == 1020
+
+
+def test_hand_checked_spot_curve_and_negative_yield():
+    # 10/1 + 110/1.1^2 = 100.90909... ; 95/0.95 = 100.
+    curve = price_bond_dcf(100, 0.10, 2, payments_per_year=1, spot_rates=[0, 0.1])
+    assert curve.price == pytest.approx(100.9090909090909, abs=1e-12)
+    assert price_bond_dcf(95, 0, 1, -0.05, payments_per_year=1).price == pytest.approx(100)
+
+
+@pytest.mark.parametrize("s", [1, 75, 100, 140, 10000])
+@pytest.mark.parametrize("t", [0, 1e-10, 0.75, 10])
+@pytest.mark.parametrize("vol", [0, 1e-10, 0.3, 1.2])
+@pytest.mark.parametrize("r,q", [(-0.02, 0.03), (0.07, 0)])
+def test_parity_grid_including_limits(s, t, vol, r, q):
+    c, p = [price_european_option(kind, s, 100, t, vol, r, q) for kind in ("CALL", "PUT")]
+    a, b = s * math.exp(-q * t), 100 * math.exp(-r * t)
+    assert c.price - p.price == pytest.approx(a - b, abs=1e-10)
+    assert 0 <= c.price <= a + 1e-10
+    assert 0 <= p.price <= b + 1e-10
+
+
+def test_zero_volatility_price_delta_theta_and_kink():
+    # exp(-log(2)) = 1/2, so the discounted strike is 50.
+    c = price_european_option("CALL", 80, 100, 1, 0, math.log(2))
+    assert (c.price, c.delta, c.gamma, c.vega) == (30, 1, 0, 0)
+    assert c.theta == pytest.approx(-50 * math.log(2))
+    p = price_european_option("PUT", 40, 100, 1, 0, math.log(2))
+    assert (p.price, p.delta, p.theta) == pytest.approx((10, -1, 50 * math.log(2)))
+    atm = price_european_option("PUT", 100, 100, 1, 0, 0)
+    assert (atm.price, atm.delta, atm.gamma, atm.theta) == (0, -0.5, 0, 0)
+    assert atm.vega == pytest.approx(39.89422804014327)
+    bump = price_european_option("PUT", 100, 100, 1, 1e-6, 0)
+    assert atm.vega == pytest.approx(bump.price / 1e-6)
+
+
+@pytest.mark.parametrize("kind", ["CALL", "PUT"])
+def test_tiny_premium_and_extreme_moneyness(kind):
+    # At zero carry the leading term is S sigma sqrt(T) / sqrt(2 pi).
+    for t, sigma in [(1, 1e-16), (1e-30, 0.1)]:
+        opt = price_european_option(kind, 100, 100, t, sigma, 0)
+        assert opt.price == pytest.approx(3.989422804014327e-15, abs=1e-28)
+    tiny = price_european_option(kind, 1e-200, 1e200, 1, 0.2, 0)
+    huge = price_european_option(kind, 1e200, 1e-200, 1, 0.2, 0)
+    assert (tiny.price, huge.price) == ((0, 1e200) if kind == "CALL" else (1e200, 0))
+
+
+@pytest.mark.parametrize("bad", [True, None, "1", math.inf, math.nan, [], 10**500])
+def test_reject_non_numeric_and_unrepresentable_inputs(bad):
+    for func in (normal_cdf, normal_pdf):
+        with pytest.raises(ValueError, match="finite"):
+            func(bad)
+    with pytest.raises(ValueError, match="spot"):
+        price_european_option("PUT", bad, 100, 1, 0.2, 0)
+
+
+@pytest.mark.parametrize("curve", [[], "12", 1, [0, math.nan], [True, 0]])
+def test_invalid_curve_shapes_and_rates(curve):
+    with pytest.raises(ValueError, match="spot_rates"):
+        price_bond_dcf(100, 0, 1, spot_rates=curve)
+
+
+def test_range_errors_are_explicit():
+    with pytest.raises(ValueError, match="discount factor"):
+        price_european_option("PUT", 100, 100, 2, 0.2, -500)
+    with pytest.raises(ValueError, match="schedule"):
+        price_bond_dcf(100, 0, 1e300, 0.05)
+    with pytest.raises(ValueError, match="Discount factor"):
+        price_bond_dcf(100, 0, 500, -1.9)
+
+
+@pytest.mark.parametrize(
+    "payload,reason",
+    [
+        ([], "JSON object"),
+        ({}, "at least one"),
+        ({"bonds": None}, "array"),
+        ({"options": [{"instrument_id": "O1"}]}, "O1 missing required field"),
+        (
+            {
+                "bonds": [
+                    {
+                        "instrument_id": "B1",
+                        "face_value": 0,
+                        "maturity": 1,
+                        "coupon_rate": 0,
+                        "yield_rate": 0,
+                    }
+                ]
+            },
+            "B1 failed pricing",
+        ),
+        ({"options": [{"instrument_id": "A"}], "bonds": [{"instrument_id": "A"}]}, "unique"),
+    ],
+)
+def test_cli_rejects_bad_inputs_without_writing_reports(
+    payload, reason, tmp_path, monkeypatch, caplog
+):
+    import run
+
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps(payload))
+    monkeypatch.setattr(sys, "argv", ["run", "--input", str(path), "--output-dir", str(tmp_path)])
+    with pytest.raises(SystemExit) as error:
+        run.main()
+    assert error.value.code == 1 and reason in caplog.text
+    assert not list(tmp_path.glob("*.csv"))
