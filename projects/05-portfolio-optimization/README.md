@@ -28,7 +28,7 @@ comparison table.
   data if Yahoo fails.
 - **Unit tests (`pytest`):** 100% offline using the synthetic sample inputs.
 
-## Outputs
+## Output
 
 Running `python src/run.py` prints the comparison table and writes:
 

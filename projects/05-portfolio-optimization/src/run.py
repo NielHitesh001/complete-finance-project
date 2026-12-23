@@ -12,17 +12,18 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import logging
 from pathlib import Path
 from typing import Mapping, Sequence
 
-try:
-    from src.optimizer import (
+if __package__:
+    from .optimizer import (
         FrontierResult,
         compute_efficient_frontier,
         fetch_yahoo_returns_and_cov,
         plot_efficient_frontier,
     )
-except ModuleNotFoundError:
+else:
     from optimizer import (
         FrontierResult,
         compute_efficient_frontier,
@@ -48,11 +49,15 @@ def _format_weight_table(result: FrontierResult) -> str:
     portfolios = (result.max_sharpe, result.min_variance, result.equal_weight)
     assets = result.assets
 
-    header_parts = [f"{'PORTFOLIO':<24}"] + [f"{a[:11]:>11}" for a in assets] + [
-        f"{'RET %':>8}",
-        f"{'VOL %':>8}",
-        f"{'SHARPE':>8}",
-    ]
+    header_parts = (
+        [f"{'PORTFOLIO':<24}"]
+        + [f"{a[:11]:>11}" for a in assets]
+        + [
+            f"{'RET %':>8}",
+            f"{'VOL %':>8}",
+            f"{'SHARPE':>8}",
+        ]
+    )
     header = " ".join(header_parts)
     divider = "-" * len(header)
     lines = [header, divider]
@@ -119,20 +124,23 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args) -> None:
 
     if args.source == "json":
         input_path = Path(args.input)
         payload = json.loads(input_path.read_text(encoding="utf-8"))
-        data_type = str(payload.get("data_type", "UNKNOWN"))
+        if not isinstance(payload, dict):
+            raise ValueError("Expected an input JSON object.")
+        data_type = payload.get("data_type", "UNKNOWN")
+        if not isinstance(data_type, str):
+            raise ValueError("data_type must be text.")
         assets = payload["assets"]
         expected_returns = payload["expected_returns"]
         covariance_matrix = payload["covariance_matrix"]
         rf = (
             float(args.risk_free_rate)
             if args.risk_free_rate is not None
-            else float(payload.get("risk_free_rate", 0.03))
+            else payload.get("risk_free_rate", 0.03)
         )
         source_label = f"JSON ({input_path.resolve()})"
         is_synthetic = "SYNTHETIC" in data_type.upper()
@@ -144,6 +152,7 @@ def main() -> None:
         source_label = f"Yahoo Finance ({', '.join(assets)} from {args.start})"
         is_synthetic = False
 
+    logging.info("Optimizing %s at risk-free rate %s", source_label, rf)
     result = compute_efficient_frontier(
         assets=assets,
         expected_returns=expected_returns,
@@ -158,9 +167,7 @@ def main() -> None:
     frontier_chart_path = output_dir / "efficient_frontier.png"
 
     fieldnames = (
-        ["portfolio"]
-        + list(result.assets)
-        + ["expected_return", "volatility", "sharpe_ratio"]
+        ["portfolio"] + list(result.assets) + ["expected_return", "volatility", "sharpe_ratio"]
     )
     summary_rows = [
         result.max_sharpe.to_weight_row(),
@@ -171,9 +178,7 @@ def main() -> None:
     saved_chart = plot_efficient_frontier(result, frontier_chart_path)
 
     if is_synthetic:
-        print("=" * 72)
-        print("NOTICE: SYNTHETIC SAMPLE RETURNS & COVARIANCE — NOT REAL MARKET DATA")
-        print("=" * 72)
+        logging.warning("Synthetic sample returns and covariance")
 
     print("Project 5 — Portfolio Analytics and Optimization (Markowitz)")
     print("-" * 72)
@@ -186,6 +191,18 @@ def main() -> None:
     print()
     print(f"Saved weight table       : {weight_table_path.resolve()}")
     print(f"Saved efficient frontier : {saved_chart}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting portfolio optimization (%s)", args.source)
+    try:
+        _run(args)
+    except (ValueError, OSError, KeyError, RuntimeError, ArithmeticError) as exc:
+        logging.error("Optimization failed: %s", exc)
+        raise SystemExit(1) from None
+    logging.info("Optimization complete")
 
 
 if __name__ == "__main__":

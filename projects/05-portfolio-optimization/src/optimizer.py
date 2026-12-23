@@ -8,7 +8,9 @@ Efficient Frontier chart rendering.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
+from itertools import product
 from pathlib import Path
 from typing import Sequence
 
@@ -55,51 +57,71 @@ class FrontierResult:
     frontier_points: tuple[PortfolioAllocation, ...]
 
 
+def _numeric_array(value, label):
+    try:
+        array = np.asarray(value)
+        if array.dtype.kind not in "iuf":
+            raise ValueError(f"{label} requires real numeric inputs.")
+        if isinstance(value, (list, tuple)):
+            raw = np.asarray(value, dtype=object)
+            if any(isinstance(item, (bool, np.bool_)) for item in raw.flat):
+                raise ValueError(f"{label} cannot contain booleans.")
+        array = array.astype(np.float64)
+    except (TypeError, OverflowError) as exc:
+        raise ValueError(f"Invalid {label}.") from exc
+    if not np.isfinite(array).all():
+        raise ValueError(f"{label} must contain only finite values.")
+    return array
+
+
+def _finite_number(value, label):
+    array = _numeric_array(value, label)
+    if array.ndim != 0:
+        raise ValueError(f"{label} must be a number.")
+    return float(array)
+
+
+def _asset_names(assets):
+    if not isinstance(assets, Sequence) or isinstance(assets, (str, bytes)) or len(assets) < 2:
+        raise ValueError("At least 2 assets are required for portfolio optimization.")
+    clean = []
+    for asset in assets:
+        if not isinstance(asset, str) or not asset.strip():
+            raise ValueError(f"Invalid asset name: {asset!r}.")
+        name = asset.strip()
+        if name in clean:
+            raise ValueError(f"Duplicate asset name: {name!r}.")
+        clean.append(name)
+    return clean
+
+
 def validate_market_inputs(
     assets: Sequence[str],
     expected_returns: Sequence[float] | np.ndarray,
     covariance_matrix: Sequence[Sequence[float]] | np.ndarray,
 ) -> tuple[list[str], np.ndarray, np.ndarray]:
     """Validate asset names, expected return vector, and PSD covariance matrix."""
-    if len(assets) < 2:
-        raise ValueError("At least 2 assets are required for portfolio optimization.")
-
-    clean_assets: list[str] = []
-    seen: set[str] = set()
-    for raw in assets:
-        if not isinstance(raw, str) or not raw.strip():
-            raise ValueError(f"Invalid asset name: {raw!r}.")
-        sym = raw.strip()
-        if sym in seen:
-            raise ValueError(f"Duplicate asset name: {sym!r}.")
-        clean_assets.append(sym)
-        seen.add(sym)
-
+    clean_assets = _asset_names(assets)
     n = len(clean_assets)
-    mu = np.asarray(expected_returns, dtype=np.float64)
+    mu = _numeric_array(expected_returns, "expected_returns")
     if mu.ndim != 1 or mu.shape[0] != n:
         raise ValueError(
             f"expected_returns must be a 1-D vector of length {n}; got shape {mu.shape}."
         )
-    if not np.isfinite(mu).all():
-        raise ValueError("expected_returns must contain only finite values.")
 
-    cov = np.asarray(covariance_matrix, dtype=np.float64)
+    cov = _numeric_array(covariance_matrix, "covariance_matrix")
     if cov.ndim != 2 or cov.shape != (n, n):
-        raise ValueError(
-            f"covariance_matrix must have shape ({n}, {n}); got shape {cov.shape}."
-        )
-    if not np.isfinite(cov).all():
-        raise ValueError("covariance_matrix must contain only finite values.")
-    if not np.allclose(cov, cov.T, atol=1e-9, rtol=1e-7):
+        raise ValueError(f"covariance_matrix must have shape ({n}, {n}); got shape {cov.shape}.")
+    magnitude = float(np.max(np.abs(cov)))
+    if magnitude and not np.allclose(cov / magnitude, cov.T / magnitude, atol=1e-12, rtol=1e-10):
         raise ValueError("covariance_matrix must be symmetric.")
 
-    sym_cov = 0.5 * (cov + cov.T)
+    sym_cov = 0.5 * cov + 0.5 * cov.T
     if (np.diag(sym_cov) <= 0.0).any():
         raise ValueError("All diagonal variances in covariance_matrix must be > 0.")
 
-    min_eig = float(np.linalg.eigvalsh(sym_cov).min())
-    if min_eig < -1e-10:
+    min_eig = float(np.linalg.eigvalsh(sym_cov / magnitude).min())
+    if min_eig < -1e-12:
         raise ValueError(
             f"covariance_matrix must be positive semi-definite; min eigenvalue is {min_eig:.3e}."
         )
@@ -113,6 +135,8 @@ def _normalize_bounds(
 ) -> list[tuple[float | None, float | None]]:
     if bounds is None:
         return [(None, None)] * n_assets
+    if not isinstance(bounds, Sequence) or isinstance(bounds, (str, bytes)):
+        raise ValueError("bounds must be a pair or sequence of pairs.")
 
     if (
         isinstance(bounds, tuple)
@@ -120,7 +144,9 @@ def _normalize_bounds(
         and isinstance(bounds[0], (int, float))
         and isinstance(bounds[1], (int, float))
     ):
-        low, high = float(bounds[0]), float(bounds[1])
+        low, high = _finite_number(bounds[0], "lower bound"), _finite_number(
+            bounds[1], "upper bound"
+        )
         if low > high:
             raise ValueError(f"Lower bound {low} exceeds upper bound {high}.")
         normalized = [(low, high)] * n_assets
@@ -131,9 +157,11 @@ def _normalize_bounds(
             )
         normalized = []
         for pair in bounds:  # type: ignore[union-attr]
-            if len(pair) != 2:
+            if not isinstance(pair, Sequence) or isinstance(pair, (str, bytes)) or len(pair) != 2:
                 raise ValueError(f"Each bound must be a (low, high) pair; got {pair!r}.")
-            low, high = float(pair[0]), float(pair[1])
+            low, high = _finite_number(pair[0], "lower bound"), _finite_number(
+                pair[1], "upper bound"
+            )
             if low > high:
                 raise ValueError(f"Lower bound {low} exceeds upper bound {high}.")
             normalized.append((low, high))
@@ -163,8 +191,7 @@ def _cleanup_weights(
         # Only renormalize gently if still within bounds tolerance.
         scaled = w / total
         fits = all(
-            (low is None or scaled[i] >= low - 1e-9)
-            and (high is None or scaled[i] <= high + 1e-9)
+            (low is None or scaled[i] >= low - 1e-9) and (high is None or scaled[i] <= high + 1e-9)
             for i, (low, high) in enumerate(normalized_bounds)
         )
         if fits:
@@ -189,7 +216,9 @@ def _initial_guess(
         return equal
 
     # Start at lower bounds and allocate remaining weight up to upper bounds.
-    w = np.array([low if low is not None else 0.0 for low, _ in normalized_bounds], dtype=np.float64)
+    w = np.array(
+        [low if low is not None else 0.0 for low, _ in normalized_bounds], dtype=np.float64
+    )
     remaining = 1.0 - float(np.sum(w))
     for i, (_, high) in enumerate(normalized_bounds):
         if remaining <= 0.0:
@@ -212,16 +241,19 @@ def fetch_yahoo_returns_and_cov(
     Raises RuntimeError if Yahoo Finance fails or returns insufficient data.
     Never silently falls back to synthetic data.
     """
-    tickers = [str(a).strip() for a in assets if str(a).strip()]
-    if len(tickers) < 2:
-        raise ValueError("Provide at least 2 tickers for Yahoo Finance optimization.")
+    tickers = _asset_names(assets)
+    if type(trading_days) is not int or trading_days <= 0:
+        raise ValueError("trading_days must be a positive integer.")
+    if not isinstance(start_date, str) or (end_date is not None and not isinstance(end_date, str)):
+        raise ValueError("Expected ISO date strings.")
+    start = date.fromisoformat(start_date)
+    if end_date is not None and date.fromisoformat(end_date) <= start:
+        raise ValueError("end_date must follow start_date.")
     try:
         import pandas as pd
         import yfinance as yf
     except ImportError as exc:
-        raise RuntimeError(
-            "yfinance and pandas are required for --source yahoo."
-        ) from exc
+        raise RuntimeError("yfinance and pandas are required for --source yahoo.") from exc
 
     try:
         raw = yf.download(
@@ -231,7 +263,7 @@ def fetch_yahoo_returns_and_cov(
             progress=False,
             auto_adjust=True,
         )
-    except Exception as exc:
+    except (OSError, RuntimeError, ValueError, TypeError) as exc:
         raise RuntimeError(
             f"Failed to download historical prices from Yahoo Finance for {tickers}: {exc}. "
             "No automatic fallback was used."
@@ -240,9 +272,23 @@ def fetch_yahoo_returns_and_cov(
     if raw is None or raw.empty:
         raise RuntimeError(f"Yahoo Finance returned no price data for {tickers}.")
 
-    close = raw["Close"] if isinstance(raw.columns, pd.MultiIndex) else raw
-    close = close.loc[:, tickers].dropna(how="any")
-    returns = close.pct_change().dropna(how="any")
+    try:
+        close = raw["Close"] if isinstance(raw.columns, pd.MultiIndex) else raw
+        close = close.loc[:, tickers]
+    except KeyError as exc:
+        raise RuntimeError(f"Missing Yahoo close data for {exc}.") from exc
+    if (
+        not close.columns.is_unique
+        or not close.index.is_unique
+        or not close.index.is_monotonic_increasing
+    ):
+        raise ValueError("Yahoo closes require unique tickers and increasing unique dates.")
+    values = close.to_numpy(dtype=np.float64)
+    invalid = ~np.isfinite(values) | (values <= 0)
+    if invalid.any():
+        row, column = np.argwhere(invalid)[0]
+        raise ValueError(f"Invalid close for {tickers[column]} on {close.index[row]}.")
+    returns = close.pct_change(fill_method=None).iloc[1:]
     if len(returns) < 30:
         raise RuntimeError(
             f"Insufficient overlapping daily return rows ({len(returns)}) for {tickers}."
@@ -262,23 +308,27 @@ def evaluate_portfolio(
     risk_free_rate: float = 0.0,
 ) -> PortfolioAllocation:
     """Compute annualized return, volatility, and Sharpe ratio for weights."""
-    clean_assets, mu, cov = validate_market_inputs(
-        assets, expected_returns, covariance_matrix
-    )
-    w = np.asarray(weights, dtype=np.float64)
+    clean_assets, mu, cov = validate_market_inputs(assets, expected_returns, covariance_matrix)
+    w = _numeric_array(weights, "weights")
     if w.ndim != 1 or w.shape[0] != len(clean_assets):
         raise ValueError(
             f"weights must be a 1-D vector of length {len(clean_assets)}; got {w.shape}."
         )
-    if not np.isfinite(w).all():
-        raise ValueError("weights must contain only finite values.")
     if abs(float(np.sum(w)) - 1.0) > 1e-6:
         raise ValueError(f"weights must sum to 1.0; got {float(np.sum(w)):.8f}.")
 
-    port_ret = float(w @ mu)
-    port_var = float(w @ cov @ w)
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Portfolio name must be nonempty.")
+    rf = _finite_number(risk_free_rate, "risk_free_rate")
+    with np.errstate(over="ignore", invalid="ignore"):
+        port_ret = _finite_number(w @ mu, "portfolio return")
+        port_var = _finite_number(w @ cov @ w, "portfolio variance")
     port_vol = float(np.sqrt(max(port_var, 0.0)))
-    sharpe = (port_ret - float(risk_free_rate)) / port_vol if port_vol > 0.0 else 0.0
+    sharpe = (port_ret - rf) / port_vol if port_vol > 0.0 else 0.0
+    if not np.isfinite(sharpe) or (port_vol == 0 and port_ret != rf):
+        raise ValueError(
+            "Sharpe is undefined for zero volatility with nonzero excess return or overflow."
+        )
 
     return PortfolioAllocation(
         name=name,
@@ -297,7 +347,7 @@ def build_equal_weight_benchmark(
     risk_free_rate: float = 0.0,
 ) -> PortfolioAllocation:
     """Construct the simple equal-weight (1/N) benchmark portfolio."""
-    n = len(assets)
+    n = len(_asset_names(assets))
     return evaluate_portfolio(
         name="equal_weight_benchmark",
         assets=assets,
@@ -317,9 +367,7 @@ def optimize_min_variance(
     bounds: BoundsSpec = (0.0, 1.0),
 ) -> PortfolioAllocation:
     """Solve for the Global Minimum-Variance (GMV) portfolio."""
-    clean_assets, mu, cov = validate_market_inputs(
-        assets, expected_returns, covariance_matrix
-    )
+    clean_assets, mu, cov = validate_market_inputs(assets, expected_returns, covariance_matrix)
     norm_bounds = _normalize_bounds(bounds, len(clean_assets))
     w0 = _initial_guess(norm_bounds)
 
@@ -356,12 +404,30 @@ def optimize_max_sharpe(
     bounds: BoundsSpec = (0.0, 1.0),
 ) -> PortfolioAllocation:
     """Solve for the tangency portfolio maximizing Sharpe ratio (mu - rf) / vol."""
-    clean_assets, mu, cov = validate_market_inputs(
-        assets, expected_returns, covariance_matrix
-    )
+    clean_assets, mu, cov = validate_market_inputs(assets, expected_returns, covariance_matrix)
     norm_bounds = _normalize_bounds(bounds, len(clean_assets))
     w0 = _initial_guess(norm_bounds)
-    excess_mu = mu - float(risk_free_rate)
+    excess_mu = mu - _finite_number(risk_free_rate, "risk_free_rate")
+
+    def allocation(weights):
+        return evaluate_portfolio("max_sharpe", clean_assets, weights, mu, cov, risk_free_rate)
+
+    if bounds is not None:
+        # A linear objective attains its maximum at a feasible vertex.
+        high_return = _return_vertex(excess_mu, norm_bounds)
+        if high_return @ excess_mu < 0:
+            # With negative excess, maximizing Sharpe is equivalent to
+            # maximizing volatility per unit of loss. The triangle inequality
+            # bounds that ratio by its maximum over the vertices.
+            if len(norm_bounds) > 16 and len(set(norm_bounds)) > 1:
+                raise ValueError("Too many individual bounds for negative-excess vertex search.")
+            return max(
+                (allocation(w) for w in _vertices(norm_bounds)), key=lambda a: a.sharpe_ratio
+            )
+        if w0 @ excess_mu <= 0:
+            w0 = high_return
+        if high_return @ excess_mu == 0:
+            return allocation(high_return)
 
     def neg_sharpe(w: np.ndarray) -> float:
         var = max(float(w @ cov @ w), 1e-18)
@@ -398,26 +464,34 @@ def optimize_max_sharpe(
     )
 
 
-def _extreme_feasible_return(
-    mu: np.ndarray,
-    norm_bounds: Sequence[tuple[float | None, float | None]],
-    *,
-    maximize: bool,
-) -> float:
-    sign = -1.0 if maximize else 1.0
-    w0 = _initial_guess(norm_bounds)
-    res = minimize(
-        fun=lambda w: sign * float(w @ mu),
-        x0=w0,
-        jac=lambda _w: sign * mu,
-        method="SLSQP",
-        bounds=norm_bounds,
-        constraints=[{"type": "eq", "fun": lambda w: float(np.sum(w) - 1.0)}],
-        options={"ftol": 1e-12, "maxiter": 500},
-    )
-    if not res.success:
-        raise RuntimeError(f"Failed to compute feasible return bound: {res.message}")
-    return float(res.x @ mu)
+def _return_vertex(mu, bounds):
+    weights = np.array([low for low, _ in bounds])
+    for i in np.argsort(-mu, kind="stable"):
+        weights[i] += min(max(0, 1 - sum(weights)), bounds[i][1] - weights[i])
+    return weights
+
+
+def _vertices(bounds):
+    # The long-only simplex has only one vertex per asset.
+    if set(bounds) == {(0.0, 1.0)}:
+        yield from np.eye(len(bounds))
+        return
+    if len(bounds) > 16:
+        raise ValueError("Too many assets for negative-excess vertex search with these bounds.")
+    for free in range(len(bounds)):
+        others = [i for i in range(len(bounds)) if i != free]
+        for values in product(*(set(bounds[i]) for i in others)):
+            weight = 1 - sum(values)
+            low, high = bounds[free]
+            if low - 1e-12 <= weight <= high + 1e-12:
+                w = np.empty(len(bounds))
+                w[others] = values
+                w[free] = np.clip(weight, low, high)
+                yield w
+
+
+def _extreme_feasible_return(mu, bounds, *, maximize):
+    return float(_return_vertex(mu if maximize else -mu, bounds) @ mu)
 
 
 def optimize_target_return(
@@ -431,10 +505,19 @@ def optimize_target_return(
     name: str = "target_return",
 ) -> PortfolioAllocation:
     """Minimize portfolio variance subject to achieving ``target_return``."""
-    clean_assets, mu, cov = validate_market_inputs(
-        assets, expected_returns, covariance_matrix
-    )
+    clean_assets, mu, cov = validate_market_inputs(assets, expected_returns, covariance_matrix)
     norm_bounds = _normalize_bounds(bounds, len(clean_assets))
+
+    target_return = _finite_number(target_return, "target_return")
+    if np.ptp(mu) == 0:
+        if target_return != mu[0]:
+            raise ValueError("target_return is outside feasible range.")
+        return replace(
+            optimize_min_variance(
+                clean_assets, mu, cov, bounds=bounds, risk_free_rate=risk_free_rate
+            ),
+            name=name,
+        )
 
     is_bounded = all(low is not None and high is not None for low, high in norm_bounds)
     if is_bounded:
@@ -468,6 +551,8 @@ def optimize_target_return(
         )
 
     weights = _cleanup_weights(res.x, norm_bounds)
+    if not np.isclose(weights @ mu, target_return, rtol=1e-9, atol=1e-8):
+        raise RuntimeError("Solver returned weights outside target return tolerance.")
     return evaluate_portfolio(
         name=name,
         assets=clean_assets,
@@ -488,23 +573,17 @@ def compute_efficient_frontier(
     num_points: int = 45,
 ) -> FrontierResult:
     """Compute GMV, Max Sharpe, Equal-Weight benchmark, and upper efficient frontier."""
-    if num_points < 5:
+    if type(num_points) is not int or num_points < 5:
         raise ValueError("num_points must be at least 5.")
 
-    clean_assets, mu, cov = validate_market_inputs(
-        assets, expected_returns, covariance_matrix
-    )
+    clean_assets, mu, cov = validate_market_inputs(assets, expected_returns, covariance_matrix)
     norm_bounds = _normalize_bounds(bounds, len(clean_assets))
 
-    gmv = optimize_min_variance(
-        clean_assets, mu, cov, risk_free_rate=risk_free_rate, bounds=bounds
-    )
+    gmv = optimize_min_variance(clean_assets, mu, cov, risk_free_rate=risk_free_rate, bounds=bounds)
     max_sharpe = optimize_max_sharpe(
         clean_assets, mu, cov, risk_free_rate=risk_free_rate, bounds=bounds
     )
-    equal_wt = build_equal_weight_benchmark(
-        clean_assets, mu, cov, risk_free_rate=risk_free_rate
-    )
+    equal_wt = build_equal_weight_benchmark(clean_assets, mu, cov, risk_free_rate=risk_free_rate)
 
     is_bounded = all(low is not None and high is not None for low, high in norm_bounds)
     if is_bounded:
@@ -512,7 +591,11 @@ def compute_efficient_frontier(
     else:
         max_ret = max(float(np.max(mu)) * 1.25, gmv.expected_return + 0.05)
 
-    target_returns = np.linspace(gmv.expected_return, max_ret, num_points)
+    target_returns = (
+        np.linspace(gmv.expected_return, max_ret, num_points)
+        if max_ret > gmv.expected_return + 1e-12
+        else [gmv.expected_return]
+    )
     frontier_points: list[PortfolioAllocation] = []
     for idx, target in enumerate(target_returns):
         if idx == 0:
@@ -543,6 +626,10 @@ def compute_efficient_frontier(
 
 def plot_efficient_frontier(result: FrontierResult, output_path: str | Path) -> Path:
     """Render and save the Markowitz Efficient Frontier chart (PNG)."""
+    if not isinstance(result, FrontierResult) or not result.frontier_points:
+        raise ValueError("Expected a nonempty FrontierResult.")
+    if not isinstance(output_path, (str, Path)) or not str(output_path).strip():
+        raise ValueError("Expected an output path.")
     out_path = Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 

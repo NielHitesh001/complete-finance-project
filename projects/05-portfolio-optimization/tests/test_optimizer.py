@@ -61,7 +61,9 @@ def test_long_only_constraints_and_benchmark_comparison() -> None:
 
     min_asset_vol = float(np.sqrt(np.diag(cov)).min())
     assert res.min_variance.volatility <= res.equal_weight.volatility
-    assert res.min_variance.volatility < min_asset_vol  # Diversification reduces risk below every single asset.
+    assert (
+        res.min_variance.volatility < min_asset_vol
+    )  # Diversification reduces risk below every single asset.
     assert res.max_sharpe.sharpe_ratio >= res.equal_weight.sharpe_ratio
     assert res.max_sharpe.sharpe_ratio >= res.min_variance.sharpe_ratio
 
@@ -122,3 +124,37 @@ def test_plot_efficient_frontier_writes_valid_png(tmp_path: Path) -> None:
     data = saved.read_bytes()
     assert data.startswith(b"\x89PNG\r\n\x1a\n")
     assert len(data) > 10_000
+
+
+def test_diagonal_min_variance_inverse_weights():
+    # Independent assets with variances in the ratio 1:4 split 4:1.
+    result = opt.optimize_min_variance(["A", "B"], [0.05, 0.05], [[0.04, 0], [0, 0.16]])
+    assert result.weights == pytest.approx({"A": 0.8, "B": 0.2})
+    assert result.volatility**2 == pytest.approx(0.032)
+
+
+def test_target_return_has_unique_two_asset_mix():
+    # .04*(1-w) + .12*w = .06 implies w=.25; variance=.75²*.01+.25²*.09.
+    result = opt.optimize_target_return(["A", "B"], [0.04, 0.12], [[0.01, 0], [0, 0.09]], 0.06)
+    assert result.weights == pytest.approx({"A": 0.75, "B": 0.25})
+    assert result.volatility**2 == pytest.approx(0.01125)
+
+
+def test_max_sharpe_when_all_returns_below_hurdle():
+    result = opt.optimize_max_sharpe(["A", "B"], [-0.1, -0.1], [[0.04, 0], [0, 0.04]])
+    assert sorted(result.weights.values()) == pytest.approx([0, 1])
+    assert result.sharpe_ratio == pytest.approx(-0.5)
+
+
+def test_identical_returns_have_one_efficient_point():
+    result = opt.compute_efficient_frontier(
+        ["A", "B"], [0.05, 0.05], [[0.04, 0], [0, 0.04]], num_points=5
+    )
+    assert result.frontier_points == (result.min_variance,)
+
+
+def test_negative_excess_uses_best_of_unequal_vertices():
+    # Both earn -10%, so the one with 40% volatility has the higher ratio.
+    result = opt.optimize_max_sharpe(["A", "B"], [-0.1, -0.1], [[0.04, 0], [0, 0.16]])
+    assert result.weights == pytest.approx({"A": 0, "B": 1})
+    assert result.sharpe_ratio == pytest.approx(-0.25)

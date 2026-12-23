@@ -46,3 +46,22 @@ assets) into every asset without using any return or covariance forecasts.
   return estimates ("garbage in, garbage out"). That is why practitioners
   always benchmark optimized weights against a simple $1/N$ portfolio and
   often add position caps (`bounds`) to avoid over-concentrating in one asset.
+
+## 4. Validation and solver conventions
+
+Prices must arrive with unique increasing dates and a finite positive close
+for every requested ticker. The loader rejects any incomplete row so two
+sessions cannot be mistaken for one daily return. Estimates describe the
+supplied historical window and involve no forecast fit or subsequent data.
+The default sample and optimization require no random draws.
+
+Covariance symmetry and positive semidefiniteness are checked relative to
+matrix scale. The eigenspectrum tolerance of 1e-12 allows numerical noise
+near a zero eigenvalue. The target-return solver checks its realized return
+within 1e-8 in annual return units to allow constraint and rounding error.
+
+With identical expected returns the minimum-variance allocation is the
+only efficient point. With bounded portfolios and negative excess return
+throughout the feasible set, at least one feasible vertex maximizes Sharpe.
+The solver checks vertices in that case. Arbitrary capped searches above
+16 assets are rejected explicitly because enumeration grows exponentially.
