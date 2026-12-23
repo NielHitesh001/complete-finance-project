@@ -1,0 +1,170 @@
+{
+  "data_type": "SYNTHETIC_SAMPLE",
+  "description": "Clearly-labeled synthetic stream of limit orders, market orders, and a cancellation demonstrating price-time priority matching on AAPL.",
+  "events": [
+    {
+      "action": "submit",
+      "order_id": "ORD-0001",
+      "side": "BUY",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 100,
+      "price": 341.8,
+      "timestamp": "2026-12-23T09:30:00Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0002",
+      "side": "BUY",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 80,
+      "price": 341.9,
+      "timestamp": "2026-12-23T09:30:01Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0003",
+      "side": "BUY",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 60,
+      "price": 341.9,
+      "timestamp": "2026-12-23T09:30:02Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0004",
+      "side": "BUY",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 120,
+      "price": 341.5,
+      "timestamp": "2026-12-23T09:30:03Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0005",
+      "side": "SELL",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 50,
+      "price": 342.1,
+      "timestamp": "2026-12-23T09:30:04Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0006",
+      "side": "SELL",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 70,
+      "price": 342.1,
+      "timestamp": "2026-12-23T09:30:05Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0007",
+      "side": "SELL",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 90,
+      "price": 342.25,
+      "timestamp": "2026-12-23T09:30:06Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0008",
+      "side": "SELL",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 150,
+      "price": 342.5,
+      "timestamp": "2026-12-23T09:30:07Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0009",
+      "side": "BUY",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 80,
+      "price": 342.15,
+      "timestamp": "2026-12-23T09:30:10Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0010",
+      "side": "SELL",
+      "order_type": "MARKET",
+      "symbol": "AAPL",
+      "quantity": 110,
+      "timestamp": "2026-12-23T09:30:15Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0011",
+      "side": "BUY",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 160,
+      "price": 342.25,
+      "timestamp": "2026-12-23T09:30:20Z"
+    },
+    {
+      "action": "cancel",
+      "order_id": "ORD-0004",
+      "symbol": "AAPL",
+      "timestamp": "2026-12-23T09:30:22Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0012",
+      "side": "SELL",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 100,
+      "price": 342.4,
+      "timestamp": "2026-12-23T09:30:25Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0013",
+      "side": "BUY",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 90,
+      "price": 342.0,
+      "timestamp": "2026-12-23T09:30:28Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0014",
+      "side": "BUY",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 110,
+      "price": 341.75,
+      "timestamp": "2026-12-23T09:30:30Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0015",
+      "side": "BUY",
+      "order_type": "MARKET",
+      "symbol": "AAPL",
+      "quantity": 60,
+      "timestamp": "2026-12-23T09:30:35Z"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0016",
+      "side": "SELL",
+      "order_type": "LIMIT",
+      "symbol": "AAPL",
+      "quantity": 50,
+      "price": 342.0,
+      "timestamp": "2026-12-23T09:30:40Z"
+    }
+  ]
+}
