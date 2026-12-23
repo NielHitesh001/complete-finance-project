@@ -1,0 +1,121 @@
+scenario,scenario_label,day,date,inflows,outflows,net_cash_flow,projected_balance,min_liquidity_buffer,below_buffer,below_zero
+baseline,Baseline Forecast,1,2026-12-24,195380.32,169491.07,25889.25,2249258.5,1000000.0,False,False
+baseline,Baseline Forecast,2,2026-12-25,200180.55,204342.85,-4162.29,2245096.2,1000000.0,False,False
+baseline,Baseline Forecast,3,2026-12-26,27771.02,25007.23,2763.79,2247859.99,1000000.0,False,False
+baseline,Baseline Forecast,4,2026-12-27,28423.43,27469.65,953.77,2248813.76,1000000.0,False,False
+baseline,Baseline Forecast,5,2026-12-28,248726.43,171893.35,76833.08,2325646.85,1000000.0,False,False
+baseline,Baseline Forecast,6,2026-12-29,200360.87,170865.9,29494.97,2355141.82,1000000.0,False,False
+baseline,Baseline Forecast,7,2026-12-30,201475.99,172687.59,28788.4,2383930.22,1000000.0,False,False
+baseline,Baseline Forecast,8,2026-12-31,201271.51,585287.45,-384015.94,1999914.28,1000000.0,False,False
+baseline,Baseline Forecast,9,2027-01-01,202776.4,205331.49,-2555.09,1997359.19,1000000.0,False,False
+baseline,Baseline Forecast,10,2027-01-02,28995.55,25926.6,3068.95,2000428.14,1000000.0,False,False
+baseline,Baseline Forecast,11,2027-01-03,29255.87,28372.39,883.48,2001311.61,1000000.0,False,False
+baseline,Baseline Forecast,12,2027-01-04,249446.77,172792.1,76654.67,2077966.29,1000000.0,False,False
+baseline,Baseline Forecast,13,2027-01-05,201049.16,171763.69,29285.47,2107251.76,1000000.0,False,False
+baseline,Baseline Forecast,14,2027-01-06,202155.11,173585.15,28569.96,2135821.72,1000000.0,False,False
+baseline,Baseline Forecast,15,2027-01-07,203448.86,171665.76,31783.1,2167604.82,1000000.0,False,False
+baseline,Baseline Forecast,16,2027-01-08,203452.15,206228.98,-2776.83,2164827.99,1000000.0,False,False
+baseline,Baseline Forecast,17,2027-01-09,29671.08,26824.09,2847.0,2167674.99,1000000.0,False,False
+baseline,Baseline Forecast,18,2027-01-10,29931.34,29269.88,661.47,2168336.46,1000000.0,False,False
+baseline,Baseline Forecast,19,2027-01-11,250122.23,173689.58,76432.65,2244769.1,1000000.0,False,False
+baseline,Baseline Forecast,20,2027-01-12,201724.61,172661.17,29063.44,2273832.54,1000000.0,False,False
+baseline,Baseline Forecast,21,2027-01-13,202830.56,174482.64,28347.92,2302180.47,1000000.0,False,False
+baseline,Baseline Forecast,22,2027-01-14,204124.32,172563.25,31561.07,2333741.54,1000000.0,False,False
+baseline,Baseline Forecast,23,2027-01-15,202626.75,621645.65,-419018.9,1914722.63,1000000.0,False,False
+baseline,Baseline Forecast,24,2027-01-16,30346.54,27721.57,2624.96,1917347.6,1000000.0,False,False
+baseline,Baseline Forecast,25,2027-01-17,30606.8,30167.36,439.43,1917787.03,1000000.0,False,False
+baseline,Baseline Forecast,26,2027-01-18,250797.68,174587.07,76210.61,1993997.64,1000000.0,False,False
+baseline,Baseline Forecast,27,2027-01-19,202400.06,173558.66,28841.41,2022839.05,1000000.0,False,False
+baseline,Baseline Forecast,28,2027-01-20,203506.01,175380.12,28125.89,2050964.94,1000000.0,False,False
+baseline,Baseline Forecast,29,2027-01-21,204799.77,173460.73,31339.03,2082303.98,1000000.0,False,False
+baseline,Baseline Forecast,30,2027-01-22,204803.05,208023.95,-3220.89,2079083.08,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,1,2026-12-24,146535.24,177965.62,-31430.39,2191938.86,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,2,2026-12-25,150135.42,214559.99,-64424.57,2127514.29,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,3,2026-12-26,20828.27,26257.6,-5429.33,2122084.96,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,4,2026-12-27,21317.57,28843.14,-7525.57,2114559.39,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,5,2026-12-28,186544.82,180488.02,6056.81,2120616.2,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,6,2026-12-29,150270.65,179409.19,-29138.54,2091477.66,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,7,2026-12-30,151106.99,181321.97,-30214.98,2061262.68,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,8,2026-12-31,150953.63,614551.82,-463598.19,1597664.5,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,9,2027-01-01,152082.3,215598.06,-63515.76,1534148.73,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,10,2027-01-02,21746.66,27222.93,-5476.27,1528672.46,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,11,2027-01-03,21941.9,29791.01,-7849.11,1520823.35,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,12,2027-01-04,187085.08,181431.7,5653.38,1526476.73,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,13,2027-01-05,150786.87,180351.87,-29565.0,1496911.73,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,14,2027-01-06,151616.33,182264.41,-30648.08,1466263.65,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,15,2027-01-07,152586.65,180249.05,-27662.4,1438601.25,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,16,2027-01-08,152589.11,216540.42,-63951.31,1374649.93,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,17,2027-01-09,22253.31,28165.29,-5911.98,1368737.96,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,18,2027-01-10,22448.51,30733.37,-8284.86,1360453.09,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,19,2027-01-11,187591.67,182374.06,5217.61,1365670.7,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,20,2027-01-12,151293.46,181294.23,-30000.77,1335669.93,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,21,2027-01-13,152122.92,183206.77,-31083.85,1304586.08,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,22,2027-01-14,153093.24,181191.41,-28098.17,1276487.91,1000000.0,False,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,23,2027-01-15,151970.06,652727.93,-500757.87,775730.04,1000000.0,True,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,24,2027-01-16,22759.9,29107.65,-6347.75,769382.29,1000000.0,True,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,25,2027-01-17,22955.1,31675.73,-8720.63,760661.66,1000000.0,True,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,26,2027-01-18,188098.26,183316.42,4781.84,765443.5,1000000.0,True,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,27,2027-01-19,151800.05,182236.59,-30436.54,735006.96,1000000.0,True,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,28,2027-01-20,152629.51,184149.13,-31519.62,703487.34,1000000.0,True,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,29,2027-01-21,153599.83,182133.77,-28533.94,674953.39,1000000.0,True,False
+receivables_delay,Moderate: 25% Inflow Delay + 5% Cost Drift,30,2027-01-22,153602.29,218425.14,-64822.85,610130.54,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,1,2026-12-24,175842.28,203389.28,-27547.0,2195822.25,1000000.0,False,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,2,2026-12-25,180162.5,245211.42,-65048.92,2130773.33,1000000.0,False,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,3,2026-12-26,24993.92,30008.68,-5014.76,2125758.57,1000000.0,False,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,4,2026-12-27,25581.08,32963.58,-7382.5,2118376.07,1000000.0,False,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,5,2026-12-28,223853.79,956272.02,-732418.23,1385957.84,1000000.0,False,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,6,2026-12-29,180324.79,205039.08,-24714.29,1361243.55,1000000.0,False,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,7,2026-12-30,181328.39,207225.11,-25896.72,1335346.83,1000000.0,False,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,8,2026-12-31,181144.36,702344.94,-521200.58,814146.25,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,9,2027-01-01,182498.76,246397.78,-63899.03,750247.22,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,10,2027-01-02,26095.99,31111.92,-5015.93,745231.29,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,11,2027-01-03,26330.28,34046.87,-7716.59,737514.71,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,12,2027-01-04,224502.09,207350.52,17151.58,754666.28,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,13,2027-01-05,180944.24,206116.42,-25172.18,729494.1,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,14,2027-01-06,181939.6,208302.18,-26362.58,703131.52,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,15,2027-01-07,183103.98,205998.92,-22894.94,680236.58,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,16,2027-01-08,183106.93,247474.77,-64367.84,615868.75,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,17,2027-01-09,26703.98,32188.91,-5484.93,610383.82,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,18,2027-01-10,26938.21,35123.85,-8185.64,602198.17,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,19,2027-01-11,225110.01,208427.5,16682.51,618880.68,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,20,2027-01-12,181552.15,207193.41,-25641.25,593239.43,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,21,2027-01-13,182547.5,209379.16,-26831.66,566407.77,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,22,2027-01-14,183711.88,207075.9,-23364.01,543043.75,1000000.0,True,False
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,23,2027-01-15,182364.07,745974.78,-563610.7,-20566.95,1000000.0,True,True
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,24,2027-01-16,27311.88,33265.89,-5954.01,-26520.96,1000000.0,True,True
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,25,2027-01-17,27546.12,36200.83,-8654.72,-35175.68,1000000.0,True,True
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,26,2027-01-18,225717.91,209504.48,16213.43,-18962.24,1000000.0,True,True
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,27,2027-01-19,182160.06,208270.39,-26110.33,-45072.58,1000000.0,True,True
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,28,2027-01-20,183155.41,210456.14,-27300.73,-72373.31,1000000.0,True,True
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,29,2027-01-21,184319.79,208152.88,-23833.09,-96206.4,1000000.0,True,True
+funding_runoff_surge,Severe: 20% Outflow Surge + $750k Day-5 Draw,30,2027-01-22,184322.75,249628.73,-65305.99,-161512.39,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,1,2026-12-24,117228.19,220338.39,-103110.2,2120259.05,1000000.0,False,False
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,2,2026-12-25,120108.33,265645.7,-145537.37,1974721.68,1000000.0,False,False
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,3,2026-12-26,16662.61,932509.4,-915846.79,1058874.89,1000000.0,False,False
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,4,2026-12-27,17054.06,35710.55,-18656.49,1040218.4,1000000.0,False,False
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,5,2026-12-28,149235.86,223461.36,-74225.5,965992.9,1000000.0,True,False
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,6,2026-12-29,120216.52,222125.67,-101909.14,864083.76,1000000.0,True,False
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,7,2026-12-30,120885.59,224493.87,-103608.28,760475.48,1000000.0,True,False
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,8,2026-12-31,120762.91,760873.68,-640110.77,120364.7,1000000.0,True,False
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,9,2027-01-01,121665.84,266930.93,-145265.09,-24900.39,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,10,2027-01-02,17397.33,33704.58,-16307.25,-41207.64,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,11,2027-01-03,17553.52,36884.11,-19330.59,-60538.23,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,12,2027-01-04,149668.06,224629.73,-74961.66,-135499.89,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,13,2027-01-05,120629.49,223292.79,-102663.3,-238163.19,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,14,2027-01-06,121293.06,225660.7,-104367.63,-342530.82,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,15,2027-01-07,122069.32,223165.49,-101096.17,-443626.99,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,16,2027-01-08,122071.29,268097.67,-146026.38,-589653.37,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,17,2027-01-09,17802.65,34871.31,-17068.66,-606722.04,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,18,2027-01-10,17958.81,38050.84,-20092.03,-626814.07,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,19,2027-01-11,150073.34,225796.46,-75723.12,-702537.19,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,20,2027-01-12,121034.77,224459.52,-103424.76,-805961.95,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,21,2027-01-13,121698.34,226827.43,-105129.09,-911091.04,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,22,2027-01-14,122474.59,224332.22,-101857.63,-1012948.67,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,23,2027-01-15,121576.05,808139.34,-686563.29,-1699511.96,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,24,2027-01-16,18207.92,36038.05,-17830.12,-1717342.09,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,25,2027-01-17,18364.08,39217.57,-20853.49,-1738195.58,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,26,2027-01-18,150478.61,226963.19,-76484.58,-1814680.16,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,27,2027-01-19,121440.04,225626.25,-104186.22,-1918866.37,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,28,2027-01-20,122103.61,227994.16,-105890.55,-2024756.92,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,29,2027-01-21,122879.86,225498.95,-102619.09,-2127376.02,1000000.0,True,True
+combined_liquidity_crisis,Extreme: 40% Inflow Freeze + 30% Outflow Surge + $900k Day-3 Shock,30,2027-01-22,122881.83,270431.13,-147549.3,-2274925.31,1000000.0,True,True
