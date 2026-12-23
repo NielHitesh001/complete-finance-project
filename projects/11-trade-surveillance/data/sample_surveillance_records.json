@@ -1,0 +1,240 @@
+{
+  "data_type": "SYNTHETIC_SAMPLE",
+  "description": "Clearly-labeled synthetic trade executions, order-book events, and news releases containing 5 injected suspicious patterns plus benign controls (JPM and post-news GLD).",
+  "trades": [
+    {
+      "trade_id": "TRD-101",
+      "timestamp": "2026-12-23T09:35:00Z",
+      "symbol": "JPM",
+      "buyer_account": "ACC-FUND-1",
+      "buyer_owner": "OWNER-FUND-1",
+      "seller_account": "ACC-FUND-2",
+      "seller_owner": "OWNER-FUND-2",
+      "quantity": 200,
+      "price": 305.5
+    },
+    {
+      "trade_id": "TRD-102",
+      "timestamp": "2026-12-23T09:42:10Z",
+      "symbol": "AAPL",
+      "buyer_account": "ACC-PROP-1",
+      "buyer_owner": "OWNER-APEX-HOLDINGS",
+      "seller_account": "ACC-PROP-2",
+      "seller_owner": "OWNER-APEX-HOLDINGS",
+      "quantity": 500,
+      "price": 342.1
+    },
+    {
+      "trade_id": "TRD-201",
+      "timestamp": "2026-12-23T10:05:00Z",
+      "symbol": "NVDA",
+      "buyer_account": "ACC-RING-A",
+      "buyer_owner": "OWNER-RING-A",
+      "seller_account": "ACC-RING-B",
+      "seller_owner": "OWNER-RING-B",
+      "quantity": 800,
+      "price": 140.0
+    },
+    {
+      "trade_id": "TRD-202",
+      "timestamp": "2026-12-23T10:05:34Z",
+      "symbol": "NVDA",
+      "buyer_account": "ACC-RING-B",
+      "buyer_owner": "OWNER-RING-B",
+      "seller_account": "ACC-RING-A",
+      "seller_owner": "OWNER-RING-A",
+      "quantity": 800,
+      "price": 140.02
+    },
+    {
+      "trade_id": "TRD-301",
+      "timestamp": "2026-12-23T10:20:06Z",
+      "symbol": "MSFT",
+      "buyer_account": "ACC-SPOOF-7",
+      "buyer_owner": "OWNER-SPOOF-7",
+      "seller_account": "ACC-LP-3",
+      "seller_owner": "OWNER-LP-3",
+      "quantity": 300,
+      "price": 457.9
+    },
+    {
+      "trade_id": "TRD-401",
+      "timestamp": "2026-12-23T10:30:00Z",
+      "symbol": "BIOX",
+      "buyer_account": "ACC-MKT-1",
+      "buyer_owner": "OWNER-MKT-1",
+      "seller_account": "ACC-LP-1",
+      "seller_owner": "OWNER-LP-1",
+      "quantity": 100,
+      "price": 95.0
+    },
+    {
+      "trade_id": "TRD-402",
+      "timestamp": "2026-12-23T11:12:00Z",
+      "symbol": "BIOX",
+      "buyer_account": "ACC-INSIDER-88",
+      "buyer_owner": "OWNER-INSIDER-88",
+      "seller_account": "ACC-LP-2",
+      "seller_owner": "OWNER-LP-2",
+      "quantity": 1200,
+      "price": 97.6
+    },
+    {
+      "trade_id": "TRD-403",
+      "timestamp": "2026-12-23T11:24:00Z",
+      "symbol": "BIOX",
+      "buyer_account": "ACC-INSIDER-88",
+      "buyer_owner": "OWNER-INSIDER-88",
+      "seller_account": "ACC-LP-3",
+      "seller_owner": "OWNER-LP-3",
+      "quantity": 1500,
+      "price": 100.0
+    },
+    {
+      "trade_id": "TRD-501",
+      "timestamp": "2026-12-23T12:15:00Z",
+      "symbol": "RTLX",
+      "buyer_account": "ACC-LP-4",
+      "buyer_owner": "OWNER-LP-4",
+      "seller_account": "ACC-MKT-2",
+      "seller_owner": "OWNER-MKT-2",
+      "quantity": 100,
+      "price": 80.0
+    },
+    {
+      "trade_id": "TRD-502",
+      "timestamp": "2026-12-23T12:48:00Z",
+      "symbol": "RTLX",
+      "buyer_account": "ACC-LP-5",
+      "buyer_owner": "OWNER-LP-5",
+      "seller_account": "ACC-INSIDER-44",
+      "seller_owner": "OWNER-INSIDER-44",
+      "quantity": 1100,
+      "price": 78.2
+    },
+    {
+      "trade_id": "TRD-503",
+      "timestamp": "2026-12-23T12:56:00Z",
+      "symbol": "RTLX",
+      "buyer_account": "ACC-LP-6",
+      "buyer_owner": "OWNER-LP-6",
+      "seller_account": "ACC-INSIDER-44",
+      "seller_owner": "OWNER-INSIDER-44",
+      "quantity": 900,
+      "price": 77.0
+    },
+    {
+      "trade_id": "TRD-601",
+      "timestamp": "2026-12-23T13:20:00Z",
+      "symbol": "GLD",
+      "buyer_account": "ACC-MACRO-1",
+      "buyer_owner": "OWNER-MACRO-1",
+      "seller_account": "ACC-LP-1",
+      "seller_owner": "OWNER-LP-1",
+      "quantity": 100,
+      "price": 330.0
+    },
+    {
+      "trade_id": "TRD-602",
+      "timestamp": "2026-12-23T14:02:00Z",
+      "symbol": "GLD",
+      "buyer_account": "ACC-MACRO-2",
+      "buyer_owner": "OWNER-MACRO-2",
+      "seller_account": "ACC-LP-2",
+      "seller_owner": "OWNER-LP-2",
+      "quantity": 400,
+      "price": 345.8
+    }
+  ],
+  "order_events": [
+    {
+      "event_id": "EV-01",
+      "order_id": "ORD-901",
+      "timestamp": "2026-12-23T10:20:00Z",
+      "action": "SUBMIT",
+      "account_id": "ACC-SPOOF-7",
+      "symbol": "MSFT",
+      "side": "SELL",
+      "quantity": 2500,
+      "price": 458.1
+    },
+    {
+      "event_id": "EV-02",
+      "order_id": "ORD-902",
+      "timestamp": "2026-12-23T10:20:01Z",
+      "action": "SUBMIT",
+      "account_id": "ACC-SPOOF-7",
+      "symbol": "MSFT",
+      "side": "SELL",
+      "quantity": 2500,
+      "price": 458.15
+    },
+    {
+      "event_id": "EV-03",
+      "order_id": "ORD-901",
+      "timestamp": "2026-12-23T10:20:14Z",
+      "action": "CANCEL",
+      "account_id": "ACC-SPOOF-7",
+      "symbol": "MSFT",
+      "side": "SELL",
+      "quantity": 2500,
+      "price": 458.1
+    },
+    {
+      "event_id": "EV-04",
+      "order_id": "ORD-902",
+      "timestamp": "2026-12-23T10:20:15Z",
+      "action": "CANCEL",
+      "account_id": "ACC-SPOOF-7",
+      "symbol": "MSFT",
+      "side": "SELL",
+      "quantity": 2500,
+      "price": 458.15
+    },
+    {
+      "event_id": "EV-05",
+      "order_id": "ORD-BENIGN-1",
+      "timestamp": "2026-12-23T09:36:00Z",
+      "action": "SUBMIT",
+      "account_id": "ACC-FUND-1",
+      "symbol": "JPM",
+      "side": "SELL",
+      "quantity": 2000,
+      "price": 306.5
+    },
+    {
+      "event_id": "EV-06",
+      "order_id": "ORD-BENIGN-1",
+      "timestamp": "2026-12-23T09:36:12Z",
+      "action": "CANCEL",
+      "account_id": "ACC-FUND-1",
+      "symbol": "JPM",
+      "side": "SELL",
+      "quantity": 2000,
+      "price": 306.5
+    }
+  ],
+  "news_events": [
+    {
+      "news_id": "NWS-501",
+      "timestamp": "2026-12-23T11:30:00Z",
+      "symbol": "BIOX",
+      "sentiment": "POSITIVE",
+      "headline": "BIOX agrees to strategic buyout offer at 35% premium"
+    },
+    {
+      "news_id": "NWS-502",
+      "timestamp": "2026-12-23T13:00:00Z",
+      "symbol": "RTLX",
+      "sentiment": "NEGATIVE",
+      "headline": "RTLX cuts full-year revenue guidance citing supply delays"
+    },
+    {
+      "news_id": "NWS-601",
+      "timestamp": "2026-12-23T14:00:00Z",
+      "symbol": "GLD",
+      "sentiment": "POSITIVE",
+      "headline": "Central bank reserve report shows record quarterly gold buying"
+    }
+  ]
+}
