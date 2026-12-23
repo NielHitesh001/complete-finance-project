@@ -1,0 +1,74 @@
+{
+  "data_type": "SYNTHETIC_SAMPLE",
+  "disclaimer": "100% synthetic buyer, target, and transaction assumptions created solely for educational modeling. Does not represent any real company or live M&A transaction.",
+  "currency": "USD",
+  "units": "USD_MILLIONS",
+  "analysis_date": "2025-12-31",
+  "buyer": {
+    "company_name": "Northstar Industrial Systems Inc.",
+    "ticker": "NSIS",
+    "share_price": 80.00,
+    "diluted_shares_m": 100.00,
+    "revenue_m": 4200.00,
+    "ebitda_m": 840.00,
+    "ebit_m": 680.00,
+    "interest_expense_m": 60.00,
+    "tax_rate": 0.25,
+    "cash_m": 950.00,
+    "total_debt_m": 1200.00,
+    "book_equity_m": 3600.00
+  },
+  "target": {
+    "company_name": "Vanguard Motion Controls Corp.",
+    "ticker": "VMCC",
+    "unaffected_share_price": 32.00,
+    "diluted_shares_m": 40.00,
+    "revenue_m": 920.00,
+    "ebitda_m": 165.00,
+    "ebit_m": 132.00,
+    "interest_expense_m": 16.00,
+    "tax_rate": 0.25,
+    "cash_m": 90.00,
+    "total_debt_m": 250.00,
+    "book_equity_m": 680.00
+  },
+  "deal_terms": {
+    "offer_price_per_share": 40.00,
+    "stock_pct": 0.50,
+    "cash_pct": 0.20,
+    "debt_pct": 0.30,
+    "foregone_cash_interest_rate": 0.035,
+    "new_debt_interest_rate": 0.0625,
+    "intangible_writeup_pct_of_excess": 0.20,
+    "intangible_amortization_years": 10,
+    "synergy_discount_rate": 0.09,
+    "synergy_perpetual_growth_rate": 0.02
+  },
+  "base_synergy_scenario": "Base Synergies",
+  "synergy_scenarios": [
+    {
+      "name": "No Synergies",
+      "cost_synergies_m": 0.0,
+      "revenue_synergy_ebit_m": 0.0,
+      "integration_cost_m": 0.0
+    },
+    {
+      "name": "Downside Synergies",
+      "cost_synergies_m": 25.0,
+      "revenue_synergy_ebit_m": 5.0,
+      "integration_cost_m": 25.0
+    },
+    {
+      "name": "Base Synergies",
+      "cost_synergies_m": 45.0,
+      "revenue_synergy_ebit_m": 15.0,
+      "integration_cost_m": 40.0
+    },
+    {
+      "name": "Upside Synergies",
+      "cost_synergies_m": 65.0,
+      "revenue_synergy_ebit_m": 25.0,
+      "integration_cost_m": 55.0
+    }
+  ]
+}
