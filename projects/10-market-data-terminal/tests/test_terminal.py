@@ -1,0 +1,157 @@
+"""Unit and Flask API integration tests for Project 10: Market Data Terminal."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SRC_DIR = PROJECT_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from app import create_app, export_static_dashboard
+from terminal_engine import (
+    AlertManager,
+    analyze_symbol_bars,
+    compute_rsi,
+    load_market_feed,
+)
+from world_money_connector import load_world_money_snapshot, parse_js_exported_array
+
+
+def test_parse_js_exported_array_handles_comments_unquoted_keys_and_trailing_commas() -> None:
+    sample_js = """
+    // header comment
+    export const DEMO_ITEMS = [
+      {
+        id: "ITEM-1",
+        label: 'Single "quoted" text', // inline comment
+        value: 42.5,
+      },
+    ];
+    """
+    parsed = parse_js_exported_array(sample_js, "DEMO_ITEMS")
+    assert len(parsed) == 1
+    assert parsed[0] == {"id": "ITEM-1", "label": 'Single "quoted" text', "value": 42.5}
+
+
+def test_world_money_connector_connected_and_fallback(tmp_path: Path) -> None:
+    live_snap = load_world_money_snapshot()
+    assert live_snap.connection_mode in {"WORLD_MONEY_CONNECTED", "FALLBACK_SNAPSHOT"}
+    assert live_snap.graph_summary["total_nodes"] == 541
+    assert len(live_snap.fx_rates) >= 20
+    assert len(live_snap.central_banks) >= 10
+    assert len(live_snap.payment_rails) >= 10
+    assert len(live_snap.news_items) >= 5
+
+    # Missing path falls back cleanly to embedded fallback snapshot.
+    fb_snap = load_world_money_snapshot(world_money_path=tmp_path / "does_not_exist")
+    assert fb_snap.connection_mode == "FALLBACK_SNAPSHOT"
+    assert fb_snap.graph_summary["total_nodes"] == 541
+
+
+def test_technical_indicators_sma_bollinger_and_rsi() -> None:
+    # Strictly rising sequence -> RSI(14) = 100.0
+    rising = np.linspace(100.0, 130.0, 30)
+    rsi_up = compute_rsi(rising, 14)
+    assert rsi_up[13] is None
+    assert rsi_up[14] == pytest.approx(100.0)
+    assert rsi_up[-1] == pytest.approx(100.0)
+
+    # Strictly falling sequence -> RSI(14) = 0.0
+    falling = np.linspace(130.0, 100.0, 30)
+    rsi_dn = compute_rsi(falling, 14)
+    assert rsi_dn[-1] == pytest.approx(0.0)
+
+    bars = [
+        {"date": f"2026-01-{i + 1:02d}", "open": p, "high": p + 1, "low": p - 1, "close": p, "volume": 1000}
+        for i, p in enumerate(rising)
+    ]
+    analyzed = analyze_symbol_bars("TEST", {"name": "Test Co", "asset_class": "Equities", "decimals": 2}, bars)
+    expected_sma20 = float(np.mean(rising[-20:]))
+    expected_std20 = float(np.std(rising[-20:], ddof=0))
+    assert analyzed["indicators"]["sma_20"][-1] == pytest.approx(expected_sma20, abs=1e-3)
+    assert analyzed["indicators"]["bb_upper"][-1] == pytest.approx(expected_sma20 + 2 * expected_std20, abs=1e-3)
+    assert analyzed["indicators"]["bb_lower"][-1] == pytest.approx(expected_sma20 - 2 * expected_std20, abs=1e-3)
+    assert analyzed["signal"] == "OVERBOUGHT"
+
+
+def test_alert_manager_triggers_and_validation() -> None:
+    feed = load_market_feed(PROJECT_ROOT / "data" / "synthetic_market_feed.json")
+    analyzed = {
+        sym: analyze_symbol_bars(sym, spec, spec["bars"])
+        for sym, spec in feed["instruments"].items()
+    }
+    wm = load_world_money_snapshot()
+    merged_news = list(feed["market_news"]) + list(wm.news_items)
+
+    mgr = AlertManager(list(analyzed.keys()))
+    triggered = mgr.evaluate(analyzed, merged_news)
+    assert len(triggered) >= 1
+    assert any(a.rule_type == "CRITICAL_NEWS" for a in triggered)
+
+    aapl_px = float(analyzed["AAPL"]["latest_close"])
+    mgr.add_rule("AAPL", "PRICE_ABOVE", aapl_px - 10.0, severity="HIGH")
+    mgr.add_rule("AAPL", "PRICE_BELOW", aapl_px + 10.0, severity="LOW")
+    after = mgr.evaluate(analyzed, merged_news)
+    assert any(a.symbol == "AAPL" and a.rule_type == "PRICE_ABOVE" for a in after)
+    assert any(a.symbol == "AAPL" and a.rule_type == "PRICE_BELOW" for a in after)
+
+    with pytest.raises(ValueError, match="Unknown symbol"):
+        mgr.add_rule("NOPE", "PRICE_ABOVE", 10.0)
+    with pytest.raises(ValueError, match="Unsupported rule_type"):
+        mgr.add_rule("AAPL", "MAGIC", 10.0)
+    with pytest.raises(ValueError, match="finite number"):
+        mgr.add_rule("AAPL", "PRICE_ABOVE", float("nan"))
+
+
+def test_flask_dashboard_and_api_endpoints(tmp_path: Path) -> None:
+    app = create_app()
+    client = app.test_client()
+
+    home = client.get("/")
+    assert home.status_code == 200
+    html = home.get_data(as_text=True)
+    assert "<canvas id=\"price-canvas\"" in html
+    assert "World Money" in html
+    assert "SYNTHETIC" in html
+
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.get_json()["status"] == "ok"
+
+    term = client.get("/api/terminal")
+    assert term.status_code == 200
+    term_json = term.get_json()
+    assert len(term_json["watchlist"]) == 6
+    assert term_json["world_money"]["graph_summary"]["total_nodes"] == 541
+
+    aapl = client.get("/api/instrument/aapl")
+    assert aapl.status_code == 200
+    assert aapl.get_json()["symbol"] == "AAPL"
+    assert len(aapl.get_json()["bars"]) == 90
+
+    missing = client.get("/api/instrument/UNKNOWN")
+    assert missing.status_code == 404
+
+    crit_news = client.get("/api/news?urgency=CRITICAL")
+    assert crit_news.status_code == 200
+    assert crit_news.get_json()["count"] >= 1
+
+    bad_rule = client.post("/api/alerts/rules", json={"symbol": "AAPL", "rule_type": "BAD", "threshold": 1})
+    assert bad_rule.status_code == 400
+
+    good_rule = client.post(
+        "/api/alerts/rules",
+        json={"symbol": "SPY", "rule_type": "PRICE_ABOVE", "threshold": 100.0, "severity": "HIGH"},
+    )
+    assert good_rule.status_code == 201
+    assert any(a["symbol"] == "SPY" for a in good_rule.get_json()["triggered"])
+
+    out_html = export_static_dashboard(app, tmp_path / "dashboard.html")
+    assert out_html.exists()
+    assert out_html.stat().st_size > 20_000

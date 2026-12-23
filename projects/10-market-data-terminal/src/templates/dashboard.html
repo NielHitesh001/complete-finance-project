@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project 10 — Market Data Terminal</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --surface: #121821;
+      --surface-alt: #171f2b;
+      --border: #222c3a;
+      --text: #e5e7eb;
+      --muted: #8b98aa;
+      --accent: #3b82f6;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.4;
+      min-height: 100vh;
+    }
+
+    .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+    .warn { color: var(--amber); }
+
+    /* Top Header & Provenance Banner */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
+    .brand span { color: var(--muted); font-size: 11px; font-family: var(--mono); }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 3px 7px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+    }
+    .badge.connected { border-color: rgba(16, 185, 129, 0.45); color: var(--green); }
+    .badge.fallback { border-color: rgba(245, 158, 11, 0.45); color: var(--amber); }
+    .badge.synthetic { border-color: rgba(245, 158, 11, 0.45); color: var(--amber); }
+
+    .provenance-bar {
+      background: #141a23;
+      border-bottom: 1px solid var(--border);
+      padding: 5px 16px;
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    /* Main Grid */
+    .workspace {
+      display: grid;
+      grid-template-columns: 270px minmax(0, 1fr) 340px;
+      gap: 12px;
+      padding: 12px 16px 20px;
+      max-width: 1700px;
+      margin: 0 auto;
+    }
+    @media (max-width: 1200px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-head {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface-alt);
+    }
+    .panel-title { font-size: 11px; font-weight: 600; color: var(--text); letter-spacing: 0.03em; }
+    .panel-meta { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+    .panel-body { padding: 10px 12px; }
+
+    /* Watchlist */
+    .wl-table { width: 100%; border-collapse: collapse; }
+    .wl-table th {
+      text-align: left;
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .wl-table th.r, .wl-table td.r { text-align: right; }
+    .wl-row { cursor: pointer; border-bottom: 1px solid rgba(34, 44, 58, 0.55); }
+    .wl-row:hover { background: rgba(59, 130, 246, 0.08); }
+    .wl-row.active { background: rgba(59, 130, 246, 0.16); }
+    .wl-row td { padding: 7px 8px; font-size: 12px; }
+    .sym { font-weight: 600; font-family: var(--mono); }
+    .sym-sub { font-size: 10px; color: var(--muted); display: block; }
+    .sig {
+      font-family: var(--mono);
+      font-size: 9px;
+      padding: 1px 4px;
+      border-radius: 2px;
+      border: 1px solid var(--border);
+      display: inline-block;
+    }
+    .sig.BULLISH { color: var(--green); border-color: rgba(16, 185, 129, 0.4); }
+    .sig.BEARISH, .sig.OVERBOUGHT { color: var(--red); border-color: rgba(239, 68, 68, 0.4); }
+    .sig.OVERSOLD { color: var(--amber); border-color: rgba(245, 158, 11, 0.4); }
+    .sig.NEUTRAL { color: var(--muted); }
+
+    /* Chart Controls & Stats */
+    .chart-controls { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+    .btn {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .btn:hover { color: var(--text); border-color: #3a4759; }
+    .btn.on { background: rgba(59, 130, 246, 0.2); border-color: var(--accent); color: #bfdbfe; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    @media (max-width: 720px) { .kpi-strip { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; }
+    .kpi-label { font-size: 10px; color: var(--muted); }
+    .kpi-val { font-size: 13px; font-weight: 600; font-family: var(--mono); margin-top: 2px; }
+
+    .chart-wrap { position: relative; padding: 8px 12px 4px; }
+    canvas { display: block; width: 100%; }
+    #hover-readout {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      padding: 2px 12px 8px;
+      min-height: 18px;
+    }
+
+    /* World Money Macro Panels */
+    .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+    .kv { background: var(--bg); border: 1px solid var(--border); border-radius: 3px; padding: 5px 7px; }
+    .kv .k { font-size: 10px; color: var(--muted); }
+    .kv .v { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+    .fx-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .fx-item { background: var(--bg); border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px; font-family: var(--mono); font-size: 10px; display: flex; justify-content: space-between; }
+    .mini-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    .mini-table th { text-align: left; font-size: 10px; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--border); }
+    .mini-table td { padding: 4px 6px; border-bottom: 1px solid rgba(34, 44, 58, 0.45); }
+    .mini-table td.r, .mini-table th.r { text-align: right; }
+
+    /* Payment Rails Grid */
+    .rails-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; }
+    .rail-card { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 7px 9px; }
+    .rail-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+    .rail-id { font-family: var(--mono); font-weight: 600; font-size: 11px; }
+    .rail-status { font-family: var(--mono); font-size: 9px; padding: 1px 4px; border-radius: 2px; color: var(--green); border: 1px solid rgba(16, 185, 129, 0.4); }
+    .rail-status.closed { color: var(--muted); border-color: var(--border); }
+    .rail-meta { font-size: 10px; color: var(--muted); }
+
+    /* Alerts */
+    .alert-list { display: flex; flex-direction: column; gap: 6px; max-height: 250px; overflow-y: auto; }
+    .alert-item { background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--muted); border-radius: 3px; padding: 6px 8px; }
+    .alert-item.CRITICAL { border-left-color: var(--red); }
+    .alert-item.HIGH { border-left-color: var(--amber); }
+    .alert-item.MEDIUM { border-left-color: var(--accent); }
+    .alert-head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10px; margin-bottom: 2px; }
+    .alert-msg { font-size: 11px; color: var(--text); }
+
+    .rule-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+    .rule-form select, .rule-form input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 5px 6px;
+      font-size: 11px;
+      font-family: var(--mono);
+      width: 100%;
+    }
+    .rule-form .full { grid-column: 1 / -1; }
+    .form-status { font-size: 10px; color: var(--muted); grid-column: 1 / -1; min-height: 14px; }
+
+    /* News */
+    .news-filters { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+    .news-search {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 4px 7px;
+      font-size: 11px;
+      flex: 1;
+      min-width: 100px;
+    }
+    .news-list { display: flex; flex-direction: column; gap: 7px; max-height: 410px; overflow-y: auto; }
+    .news-card { background: var(--bg); border: 1px solid var(--border); border-radius: 3px; padding: 7px 8px; }
+    .news-meta { display: flex; justify-content: space-between; gap: 6px; font-family: var(--mono); font-size: 9px; color: var(--muted); margin-bottom: 3px; }
+    .news-headline { font-size: 11.5px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
+    .news-summary { font-size: 10.5px; color: var(--muted); }
+    .urg-CRITICAL { color: var(--red); }
+    .urg-HIGH { color: var(--amber); }
+    .urg-MEDIUM { color: #60a5fa; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Market Data Terminal</h1>
+      <span>PROJECT 10 &middot; RESEARCH DASHBOARD</span>
+    </div>
+    <div class="badges" id="header-badges"></div>
+  </header>
+  <div class="provenance-bar">
+    <span id="provenance-notice">Loading data provenance...</span>
+    <span class="num" id="as-of-label"></span>
+  </div>
+
+  <main class="workspace">
+    <!-- Left Column: Watchlist & World Money Macro -->
+    <section class="col">
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">WATCHLIST</span>
+          <span class="panel-meta">SYNTHETIC 90D</span>
+        </div>
+        <table class="wl-table">
+          <thead>
+            <tr>
+              <th>SYMBOL</th>
+              <th class="r">LAST</th>
+              <th class="r">1D %</th>
+              <th class="r">SIG</th>
+            </tr>
+          </thead>
+          <tbody id="watchlist-body"></tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">WORLD MONEY GRAPH & FX</span>
+          <span class="panel-meta" id="wm-gen-at"></span>
+        </div>
+        <div class="panel-body">
+          <div class="kv-grid" id="wm-graph-kpis"></div>
+          <div style="font-size:10px;color:var(--muted);margin-bottom:4px;">USD Spot Reference (World Money Cache)</div>
+          <div class="fx-grid" id="wm-fx-grid"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">CENTRAL BANK POLICY</span>
+          <span class="panel-meta">WORLD MONEY</span>
+        </div>
+        <div class="panel-body" style="padding:0;">
+          <table class="mini-table">
+            <thead>
+              <tr><th>BANK</th><th>CCY</th><th class="r">RATE</th></tr>
+            </thead>
+            <tbody id="wm-cb-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Center Column: Interactive Price + RSI Charts & Payment Rails -->
+    <section class="col">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <span class="panel-title" id="chart-title">AAPL</span>
+            <span class="panel-meta" id="chart-subtitle" style="margin-left:8px;"></span>
+          </div>
+          <div class="chart-controls">
+            <button class="btn on" id="btn-mode-candle" type="button">CANDLES</button>
+            <button class="btn" id="btn-mode-line" type="button">LINE</button>
+            <button class="btn on" id="btn-sma20" type="button">SMA 20</button>
+            <button class="btn on" id="btn-sma50" type="button">SMA 50</button>
+            <button class="btn on" id="btn-bb" type="button">BB(20,2)</button>
+          </div>
+        </div>
+        <div class="kpi-strip" id="chart-kpis"></div>
+        <div class="chart-wrap">
+          <canvas id="price-canvas" height="330"></canvas>
+        </div>
+        <div id="hover-readout">Hover over chart for exact OHLCV and indicator values.</div>
+        <div style="border-top:1px solid var(--border);padding:4px 12px 2px;display:flex;justify-content:space-between;">
+          <span style="font-size:10px;color:var(--muted);font-family:var(--mono);">RSI (14)</span>
+          <span style="font-size:10px;color:var(--muted);font-family:var(--mono);">70 Overbought &middot; 30 Oversold</span>
+        </div>
+        <div class="chart-wrap" style="padding-top:2px;padding-bottom:10px;">
+          <canvas id="rsi-canvas" height="110"></canvas>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">GLOBAL PAYMENT RAILS</span>
+          <span class="panel-meta">WORLD MONEY SEED DATA</span>
+        </div>
+        <div class="panel-body">
+          <div class="rails-grid" id="wm-rails-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Alerts & News Feed -->
+    <section class="col">
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">ACTIVE ALERTS</span>
+          <span class="panel-meta" id="alert-count">0 TRIGGERED</span>
+        </div>
+        <div class="panel-body">
+          <div class="alert-list" id="alert-list"></div>
+          <form class="rule-form" id="alert-rule-form">
+            <select id="rule-symbol"></select>
+            <select id="rule-type">
+              <option value="PRICE_ABOVE">PRICE_ABOVE</option>
+              <option value="PRICE_BELOW">PRICE_BELOW</option>
+              <option value="DAILY_MOVE_PCT">DAILY_MOVE_PCT</option>
+              <option value="RSI_ABOVE">RSI_ABOVE</option>
+              <option value="RSI_BELOW">RSI_BELOW</option>
+              <option value="VOLATILITY_ABOVE">VOLATILITY_ABOVE</option>
+            </select>
+            <input id="rule-threshold" type="number" step="any" placeholder="Threshold" required />
+            <select id="rule-severity">
+              <option value="HIGH">HIGH</option>
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="LOW">LOW</option>
+            </select>
+            <button class="btn primary full" type="submit">ADD ALERT RULE</button>
+            <div class="form-status" id="rule-status"></div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel" style="flex:1;">
+        <div class="panel-head">
+          <span class="panel-title">RESEARCH & MACRO NEWS</span>
+          <span class="panel-meta" id="news-count">0 ITEMS</span>
+        </div>
+        <div class="panel-body">
+          <div class="news-filters">
+            <button class="btn on" data-urg="" type="button">ALL</button>
+            <button class="btn" data-urg="CRITICAL" type="button">CRIT</button>
+            <button class="btn" data-urg="HIGH" type="button">HIGH</button>
+            <button class="btn" data-urg="MEDIUM" type="button">MED</button>
+            <input class="news-search" id="news-search" type="text" placeholder="Filter headlines..." />
+          </div>
+          <div class="news-list" id="news-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    window.__INITIAL_TERMINAL_STATE__ = {{ initial_state_json | safe }};
+  </script>
+  <script>
+    (function () {
+      const state = window.__INITIAL_TERMINAL_STATE__;
+      let selectedSymbol = state.watchlist[0] ? state.watchlist[0].symbol : "AAPL";
+      let chartMode = "candle";
+      let showSma20 = true;
+      let showSma50 = true;
+      let showBb = true;
+      let newsUrgency = "";
+      let newsQuery = "";
+      let hoverIndex = null;
+
+      function esc(s) {
+        return String(s ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function renderHeader() {
+        const prov = state.provenance;
+        const connected = prov.world_money_mode === "WORLD_MONEY_CONNECTED";
+        document.getElementById("header-badges").innerHTML = [
+          `<span class="badge ${connected ? "connected" : "fallback"}">${esc(prov.world_money_mode)}</span>`,
+          `<span class="badge synthetic">MARKET FEED: ${esc(prov.market_data_type)}</span>`,
+        ].join("");
+        document.getElementById("provenance-notice").textContent = prov.notice;
+        document.getElementById("as-of-label").textContent = `AS OF ${prov.as_of_date}`;
+      }
+
+      function renderWatchlist() {
+        const tbody = document.getElementById("watchlist-body");
+        tbody.innerHTML = state.watchlist.map((row) => {
+          const cls = row.change_1d_pct >= 0 ? "pos" : "neg";
+          const sign = row.change_1d_pct >= 0 ? "+" : "";
+          const active = row.symbol === selectedSymbol ? "active" : "";
+          return `<tr class="wl-row ${active}" data-sym="${esc(row.symbol)}">
+            <td><span class="sym">${esc(row.symbol)}</span><span class="sym-sub">${esc(row.asset_class)}</span></td>
+            <td class="r num">${Number(row.latest_close).toFixed(row.decimals)}</td>
+            <td class="r num ${cls}">${sign}${Number(row.change_1d_pct).toFixed(2)}%</td>
+            <td class="r"><span class="sig ${esc(row.signal)}">${esc(row.signal.slice(0, 4))}</span></td>
+          </tr>`;
+        }).join("");
+        tbody.querySelectorAll(".wl-row").forEach((tr) => {
+          tr.addEventListener("click", () => {
+            selectedSymbol = tr.getAttribute("data-sym");
+            hoverIndex = null;
+            renderWatchlist();
+            renderChartSection();
+          });
+        });
+      }
+
+      function renderWorldMoney() {
+        const wm = state.world_money;
+        const g = wm.graph_summary;
+        document.getElementById("wm-gen-at").textContent = g.generated_at || "";
+        document.getElementById("wm-graph-kpis").innerHTML = [
+          ["Nodes", g.total_nodes],
+          ["Links", g.total_links],
+          ["Countries", g.countries],
+          ["Currencies", g.currencies],
+        ].map(([k, v]) => `<div class="kv"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join("");
+
+        const showFx = ["EUR", "GBP", "JPY", "INR", "CHF", "CNY", "CAD", "AUD", "SGD"];
+        document.getElementById("wm-fx-grid").innerHTML = showFx
+          .filter((c) => wm.fx_rates[c] !== undefined)
+          .map((c) => `<div class="fx-item"><span>${esc(c)}</span><span>${Number(wm.fx_rates[c]).toFixed(c === "JPY" || c === "INR" ? 2 : 3)}</span></div>`)
+          .join("");
+
+        document.getElementById("wm-cb-body").innerHTML = (wm.central_banks || []).slice(0, 8).map((cb) =>
+          `<tr>
+            <td>${esc(cb.country || cb.cca3)}<span class="sym-sub">${esc(cb.institution || "")}</span></td>
+            <td class="num">${esc(cb.currency || "")}</td>
+            <td class="r num">${cb.rate !== undefined ? Number(cb.rate).toFixed(2) + "%" : "-"}</td>
+          </tr>`
+        ).join("");
+
+        document.getElementById("wm-rails-grid").innerHTML = (wm.payment_rails || []).slice(0, 9).map((rail) => {
+          const st = String(rail.status || "INFO").toUpperCase();
+          const closed = st !== "OPEN" && st !== "ACTIVE";
+          return `<div class="rail-card">
+            <div class="rail-top">
+              <span class="rail-id">${esc(rail.id || rail.code || rail.name)}</span>
+              <span class="rail-status ${closed ? "closed" : ""}">${esc(st)}</span>
+            </div>
+            <div class="rail-meta">${esc(rail.currency || "")} &middot; ${esc(rail.avgDailyVol || rail.hours || "")}</div>
+            <div class="rail-meta">${esc(rail.type || "")}</div>
+          </div>`;
+        }).join("");
+      }
+
+      function renderChartSection() {
+        const inst = state.instruments[selectedSymbol];
+        if (!inst) return;
+        const d = inst.decimals;
+        document.getElementById("chart-title").textContent = `${inst.symbol} — ${inst.name}`;
+        document.getElementById("chart-subtitle").textContent = `${inst.asset_class} · ${inst.bars.length} Daily Bars`;
+
+        const cls = inst.change_1d_pct >= 0 ? "pos" : "neg";
+        const sign = inst.change_1d_pct >= 0 ? "+" : "";
+        document.getElementById("chart-kpis").innerHTML = [
+          ["Last Close", Number(inst.latest_close).toFixed(d), ""],
+          ["1D Change", `${sign}${Number(inst.change_1d_pct).toFixed(2)}%`, cls],
+          ["30D Range", `${Number(inst.low_30d).toFixed(d)} – ${Number(inst.high_30d).toFixed(d)}`, ""],
+          ["20D Ann. Vol", `${Number(inst.annualized_vol_20d_pct).toFixed(2)}%`, ""],
+          ["RSI (14)", inst.latest_rsi_14 !== null ? Number(inst.latest_rsi_14).toFixed(1) : "-", inst.latest_rsi_14 >= 70 ? "neg" : (inst.latest_rsi_14 <= 30 ? "warn" : "")],
+        ].map(([k, v, c]) => `<div class="kpi"><div class="kpi-label">${esc(k)}</div><div class="kpi-val ${c}">${esc(v)}</div></div>`).join("");
+
+        drawCharts(inst);
+      }
+
+      function setupCanvas(canvas, cssHeight) {
+        const dpr = window.devicePixelRatio || 1;
+        const width = canvas.parentElement.clientWidth - 24;
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${cssHeight}px`;
+        canvas.width = Math.max(100, Math.floor(width * dpr));
+        canvas.height = Math.floor(cssHeight * dpr);
+        const ctx = canvas.getContext("2d");
+        ctx.scale(dpr, dpr);
+        return { ctx, w: width, h: cssHeight };
+      }
+
+      function drawCharts(inst) {
+        const bars = inst.bars;
+        const ind = inst.indicators;
+        const n = bars.length;
+        const priceCanvas = document.getElementById("price-canvas");
+        const { ctx, w, h } = setupCanvas(priceCanvas, 320);
+
+        const padL = 8, padR = 64, padT = 12, padB = 22;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+
+        let minP = Infinity, maxP = -Infinity;
+        for (let i = 0; i < n; i++) {
+          minP = Math.min(minP, bars[i].low);
+          maxP = Math.max(maxP, bars[i].high);
+          if (showBb && ind.bb_lower[i] !== null) minP = Math.min(minP, ind.bb_lower[i]);
+          if (showBb && ind.bb_upper[i] !== null) maxP = Math.max(maxP, ind.bb_upper[i]);
+        }
+        const padP = (maxP - minP) * 0.06 || 1;
+        minP -= padP; maxP += padP;
+
+        const xOf = (i) => padL + (i + 0.5) * (plotW / n);
+        const yOf = (p) => padT + ((maxP - p) / (maxP - minP)) * plotH;
+
+        ctx.fillStyle = "#0e141c";
+        ctx.fillRect(padL, padT, plotW, plotH);
+
+        // Horizontal grid + price labels
+        ctx.font = "10px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        for (let g = 0; g <= 4; g++) {
+          const val = minP + (g / 4) * (maxP - minP);
+          const y = yOf(val);
+          ctx.strokeStyle = "rgba(139,152,170,0.16)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+          ctx.fillStyle = "#8b98aa";
+          ctx.fillText(val.toFixed(inst.decimals), padL + plotW + 6, y);
+        }
+
+        // Date labels
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 6))) {
+          ctx.fillStyle = "#8b98aa";
+          ctx.fillText(bars[i].date.slice(5), xOf(i), padT + plotH + 6);
+        }
+
+        // Bollinger Bands
+        if (showBb) {
+          ctx.fillStyle = "rgba(59,130,246,0.09)";
+          ctx.beginPath();
+          let started = false;
+          for (let i = 0; i < n; i++) {
+            if (ind.bb_upper[i] === null) continue;
+            if (!started) { ctx.moveTo(xOf(i), yOf(ind.bb_upper[i])); started = true; }
+            else ctx.lineTo(xOf(i), yOf(ind.bb_upper[i]));
+          }
+          for (let i = n - 1; i >= 0; i--) {
+            if (ind.bb_lower[i] === null) continue;
+            ctx.lineTo(xOf(i), yOf(ind.bb_lower[i]));
+          }
+          ctx.closePath(); ctx.fill();
+        }
+
+        // Series
+        if (chartMode === "candle") {
+          const cw = Math.max(2, (plotW / n) * 0.62);
+          for (let i = 0; i < n; i++) {
+            const b = bars[i];
+            const x = xOf(i);
+            const up = b.close >= b.open;
+            const col = up ? "#10b981" : "#ef4444";
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
+            const top = yOf(Math.max(b.open, b.close));
+            const bot = yOf(Math.min(b.open, b.close));
+            ctx.fillStyle = col;
+            ctx.fillRect(x - cw / 2, top, cw, Math.max(1.5, bot - top));
+          }
+        } else {
+          ctx.strokeStyle = "#e5e7eb";
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          for (let i = 0; i < n; i++) {
+            if (i === 0) ctx.moveTo(xOf(i), yOf(bars[i].close));
+            else ctx.lineTo(xOf(i), yOf(bars[i].close));
+          }
+          ctx.stroke();
+        }
+
+        function drawLine(arr, color, width) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          let started = false;
+          for (let i = 0; i < n; i++) {
+            if (arr[i] === null) continue;
+            if (!started) { ctx.moveTo(xOf(i), yOf(arr[i])); started = true; }
+            else ctx.lineTo(xOf(i), yOf(arr[i]));
+          }
+          ctx.stroke();
+        }
+        if (showSma20) drawLine(ind.sma_20, "#3b82f6", 1.4);
+        if (showSma50) drawLine(ind.sma_50, "#f59e0b", 1.4);
+
+        if (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < n) {
+          const hx = xOf(hoverIndex);
+          ctx.strokeStyle = "rgba(229,231,235,0.4)";
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + plotH); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // RSI Sub-chart
+        const rsiCanvas = document.getElementById("rsi-canvas");
+        const rSetup = setupCanvas(rsiCanvas, 105);
+        const rctx = rSetup.ctx, rw = rSetup.w, rh = rSetup.h;
+        const rPadT = 8, rPadB = 10, rPlotH = rh - rPadT - rPadB;
+        const ryOf = (v) => rPadT + ((100 - v) / 100) * rPlotH;
+
+        rctx.fillStyle = "#0e141c";
+        rctx.fillRect(padL, rPadT, plotW, rPlotH);
+
+        rctx.font = "9px ui-monospace, monospace";
+        rctx.textAlign = "left";
+        rctx.textBaseline = "middle";
+        [30, 50, 70].forEach((lvl) => {
+          const y = ryOf(lvl);
+          rctx.strokeStyle = lvl === 50 ? "rgba(139,152,170,0.16)" : "rgba(245,158,11,0.32)";
+          rctx.setLineDash([3, 3]);
+          rctx.beginPath(); rctx.moveTo(padL, y); rctx.lineTo(padL + plotW, y); rctx.stroke();
+          rctx.setLineDash([]);
+          rctx.fillStyle = "#8b98aa";
+          rctx.fillText(String(lvl), padL + plotW + 6, y);
+        });
+
+        rctx.strokeStyle = "#60a5fa";
+        rctx.lineWidth = 1.5;
+        rctx.beginPath();
+        let rStarted = false;
+        for (let i = 0; i < n; i++) {
+          if (ind.rsi_14[i] === null) continue;
+          if (!rStarted) { rctx.moveTo(xOf(i), ryOf(ind.rsi_14[i])); rStarted = true; }
+          else rctx.lineTo(xOf(i), ryOf(ind.rsi_14[i]));
+        }
+        rctx.stroke();
+      }
+
+      function renderAlerts() {
+        const list = document.getElementById("alert-list");
+        document.getElementById("alert-count").textContent = `${state.alerts.length} TRIGGERED`;
+        if (!state.alerts.length) {
+          list.innerHTML = `<div style="color:var(--muted);font-size:11px;">No active alerts triggered.</div>`;
+          return;
+        }
+        list.innerHTML = state.alerts.map((a) =>
+          `<div class="alert-item ${esc(a.severity)}">
+            <div class="alert-head">
+              <span><strong>${esc(a.severity)}</strong> &middot; ${esc(a.symbol)} &middot; ${esc(a.rule_type)}</span>
+              <span>${esc(a.current_value)} (${esc(a.threshold)})</span>
+            </div>
+            <div class="alert-msg">${esc(a.message)}</div>
+          </div>`
+        ).join("");
+      }
+
+      function renderNews() {
+        const filtered = state.news.filter((item) => {
+          if (newsUrgency && String(item.urgency || "").toUpperCase() !== newsUrgency) return false;
+          if (newsQuery) {
+            const hay = `${item.headline} ${item.summary} ${item.source} ${(item.entities || []).join(" ")}`.toLowerCase();
+            if (!hay.includes(newsQuery)) return false;
+          }
+          return true;
+        });
+        document.getElementById("news-count").textContent = `${filtered.length} ITEMS`;
+        document.getElementById("news-list").innerHTML = filtered.map((item) => {
+          const urg = String(item.urgency || "LOW").toUpperCase();
+          return `<div class="news-card">
+            <div class="news-meta">
+              <span class="urg-${esc(urg)}">${esc(urg)} &middot; ${esc(item.category)}</span>
+              <span>${esc(item.timestamp)} &middot; ${esc(item.source)}</span>
+            </div>
+            <div class="news-headline">${esc(item.headline)}</div>
+            <div class="news-summary">${esc(item.summary)}</div>
+          </div>`;
+        }).join("");
+      }
+
+      // Wire symbol dropdown in alert form
+      const symSel = document.getElementById("rule-symbol");
+      symSel.innerHTML = ["ALL", ...state.watchlist.map((w) => w.symbol)]
+        .map((s) => `<option value="${esc(s)}">${esc(s)}</option>`)
+        .join("");
+
+      // Chart toggles
+      document.getElementById("btn-mode-candle").addEventListener("click", (e) => {
+        chartMode = "candle";
+        e.target.classList.add("on");
+        document.getElementById("btn-mode-line").classList.remove("on");
+        renderChartSection();
+      });
+      document.getElementById("btn-mode-line").addEventListener("click", (e) => {
+        chartMode = "line";
+        e.target.classList.add("on");
+        document.getElementById("btn-mode-candle").classList.remove("on");
+        renderChartSection();
+      });
+      document.getElementById("btn-sma20").addEventListener("click", (e) => {
+        showSma20 = !showSma20; e.target.classList.toggle("on", showSma20); renderChartSection();
+      });
+      document.getElementById("btn-sma50").addEventListener("click", (e) => {
+        showSma50 = !showSma50; e.target.classList.toggle("on", showSma50); renderChartSection();
+      });
+      document.getElementById("btn-bb").addEventListener("click", (e) => {
+        showBb = !showBb; e.target.classList.toggle("on", showBb); renderChartSection();
+      });
+
+      // Hover readout
+      document.getElementById("price-canvas").addEventListener("mousemove", (e) => {
+        const inst = state.instruments[selectedSymbol];
+        if (!inst) return;
+        const rect = e.target.getBoundingClientRect();
+        const plotW = rect.width - 8 - 64;
+        const idx = Math.floor(((e.clientX - rect.left - 8) / plotW) * inst.bars.length);
+        if (idx >= 0 && idx < inst.bars.length) {
+          hoverIndex = idx;
+          const b = inst.bars[idx];
+          const d = inst.decimals;
+          const s20 = inst.indicators.sma_20[idx];
+          const rsi = inst.indicators.rsi_14[idx];
+          document.getElementById("hover-readout").textContent =
+            `${b.date}  O:${b.open.toFixed(d)}  H:${b.high.toFixed(d)}  L:${b.low.toFixed(d)}  C:${b.close.toFixed(d)}  ` +
+            `SMA20:${s20 !== null ? s20.toFixed(d) : "-"}  RSI14:${rsi !== null ? rsi.toFixed(1) : "-"}`;
+          drawCharts(inst);
+        }
+      });
+      document.getElementById("price-canvas").addEventListener("mouseleave", () => {
+        hoverIndex = null;
+        document.getElementById("hover-readout").textContent = "Hover over chart for exact OHLCV and indicator values.";
+        const inst = state.instruments[selectedSymbol];
+        if (inst) drawCharts(inst);
+      });
+
+      // News filters
+      document.querySelectorAll(".news-filters .btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".news-filters .btn").forEach((b) => b.classList.remove("on"));
+          btn.classList.add("on");
+          newsUrgency = btn.getAttribute("data-urg") || "";
+          renderNews();
+        });
+      });
+      document.getElementById("news-search").addEventListener("input", (e) => {
+        newsQuery = e.target.value.trim().toLowerCase();
+        renderNews();
+      });
+
+      // Add Alert Rule (POST to Flask API when live; instant client-side evaluation if file://)
+      document.getElementById("alert-rule-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const statusEl = document.getElementById("rule-status");
+        const payload = {
+          symbol: document.getElementById("rule-symbol").value,
+          rule_type: document.getElementById("rule-type").value,
+          threshold: Number(document.getElementById("rule-threshold").value),
+          severity: document.getElementById("rule-severity").value,
+        };
+        if (window.location.protocol.startsWith("http")) {
+          try {
+            const res = await fetch("/api/alerts/rules", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            const data = await res.json();
+            if (!res.ok) { statusEl.textContent = `Error: ${data.error}`; return; }
+            state.alerts = data.triggered;
+            renderAlerts();
+            statusEl.textContent = `Added ${data.rule.rule_id} (${data.rule.symbol} ${data.rule.rule_type}).`;
+            return;
+          } catch (err) {
+            statusEl.textContent = `Server error: ${err.message}`;
+            return;
+          }
+        }
+        statusEl.textContent = "Static snapshot mode — run `python src/run.py` to persist custom alert rules.";
+      });
+
+      window.addEventListener("resize", () => renderChartSection());
+
+      renderHeader();
+      renderWatchlist();
+      renderWorldMoney();
+      renderChartSection();
+      renderAlerts();
+      renderNews();
+    })();
+  </script>
+</body>
+</html>

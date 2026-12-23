@@ -1,0 +1,688 @@
+{
+  "graph_summary": {
+    "generated_at": "2026-09-02 02:47 UTC",
+    "total_nodes": 541,
+    "total_links": 406,
+    "countries": 195,
+    "central_banks": 195,
+    "currencies": 141,
+    "payment_rails": 10
+  },
+  "fx_rates": {
+    "AUD": 1.4003,
+    "BRL": 5.1989,
+    "CAD": 1.3888,
+    "CHF": 0.81053,
+    "CNY": 6.7223,
+    "CZK": 20.845,
+    "DKK": 6.4494,
+    "EUR": 0.86281,
+    "GBP": 0.73904,
+    "HKD": 7.841,
+    "HUF": 316.4,
+    "IDR": 17745.0,
+    "ILS": 3.0145,
+    "INR": 94.95,
+    "ISK": 121.48,
+    "JPY": 160.16,
+    "KRW": 1374.61,
+    "MXN": 17.0009,
+    "MYR": 4.0395,
+    "NOK": 9.3343,
+    "NZD": 1.6975,
+    "PHP": 62.429,
+    "PLN": 3.7371,
+    "RON": 4.5355,
+    "SEK": 9.5897,
+    "SGD": 1.2734,
+    "THB": 33.265,
+    "TRY": 48.274,
+    "ZAR": 16.1558
+  },
+  "policy_rates": {
+    "USA": {
+      "policy_rate": 3.63,
+      "policy_rate_source": "FRED DFF",
+      "policy_rate_as_of": "2026-08-28"
+    },
+    "DEU": {
+      "policy_rate": 2.25,
+      "policy_rate_source": "FRED ECBDFR",
+      "policy_rate_as_of": "2026-09-01"
+    },
+    "FRA": {
+      "policy_rate": 2.25,
+      "policy_rate_source": "FRED ECBDFR",
+      "policy_rate_as_of": "2026-09-01"
+    },
+    "ITA": {
+      "policy_rate": 2.25,
+      "policy_rate_source": "FRED ECBDFR",
+      "policy_rate_as_of": "2026-09-01"
+    },
+    "ESP": {
+      "policy_rate": 2.25,
+      "policy_rate_source": "FRED ECBDFR",
+      "policy_rate_as_of": "2026-09-01"
+    },
+    "NLD": {
+      "policy_rate": 2.25,
+      "policy_rate_source": "FRED ECBDFR",
+      "policy_rate_as_of": "2026-09-01"
+    }
+  },
+  "central_banks": [
+    {
+      "cca3": "USA",
+      "country": "United States",
+      "institution": "Federal Reserve System",
+      "rate": 5.25,
+      "rateType": "Federal Funds Target (Upper)",
+      "mandate": "Dual Mandate (Maximum Employment & 2% Price Stability)",
+      "currency": "USD",
+      "fxUsd": 1.0,
+      "cbdc": "Research / FedNow Focus",
+      "flag": "\ud83c\uddfa\ud83c\uddf8"
+    },
+    {
+      "cca3": "DEU",
+      "country": "Euro Area (ECB)",
+      "institution": "European Central Bank",
+      "rate": 3.75,
+      "rateType": "Deposit Facility Rate",
+      "mandate": "Price Stability (2% Inflation Target)",
+      "currency": "EUR",
+      "fxUsd": 1.085,
+      "cbdc": "Preparation Phase (Digital Euro)",
+      "flag": "\ud83c\uddea\ud83c\uddfa"
+    },
+    {
+      "cca3": "GBR",
+      "country": "United Kingdom",
+      "institution": "Bank of England",
+      "rate": 5.0,
+      "rateType": "Official Bank Rate",
+      "mandate": "Price Stability (2% CPI Target) & Economic Growth",
+      "currency": "GBP",
+      "fxUsd": 1.312,
+      "cbdc": "Design Phase (Digital Pound)",
+      "flag": "\ud83c\uddec\ud83c\udde7"
+    },
+    {
+      "cca3": "JPN",
+      "country": "Japan",
+      "institution": "Bank of Japan",
+      "rate": 0.25,
+      "rateType": "Uncollateralized Overnight Call Rate",
+      "mandate": "Price Stability (2% CPI) & Financial System Stability",
+      "currency": "JPY",
+      "fxUsd": 0.0069,
+      "cbdc": "Pilot Program (Digital Yen)",
+      "flag": "\ud83c\uddef\ud83c\uddf5"
+    },
+    {
+      "cca3": "CHN",
+      "country": "China",
+      "institution": "People's Bank of China",
+      "rate": 3.35,
+      "rateType": "1-Year Loan Prime Rate (LPR)",
+      "mandate": "Currency Value Stability & Economic Growth Support",
+      "currency": "CNY",
+      "fxUsd": 0.14,
+      "cbdc": "Live / Advanced Pilot (e-CNY)",
+      "flag": "\ud83c\udde8\ud83c\uddf3"
+    },
+    {
+      "cca3": "IND",
+      "country": "India",
+      "institution": "Reserve Bank of India",
+      "rate": 6.5,
+      "rateType": "Policy Repo Rate",
+      "mandate": "Flexible Inflation Targeting (4% \u00b12%) & Growth",
+      "currency": "INR",
+      "fxUsd": 0.0119,
+      "cbdc": "Pilot (Digital Rupee e\u20b9-R & e\u20b9-W)",
+      "flag": "\ud83c\uddee\ud83c\uddf3"
+    },
+    {
+      "cca3": "CHE",
+      "country": "Switzerland",
+      "institution": "Swiss National Bank",
+      "rate": 1.25,
+      "rateType": "SNB Policy Rate",
+      "mandate": "Price Stability with Due Regard to Economic Developments",
+      "currency": "CHF",
+      "fxUsd": 1.182,
+      "cbdc": "Wholesale Live (Project Helvetia)",
+      "flag": "\ud83c\udde8\ud83c\udded"
+    },
+    {
+      "cca3": "CAN",
+      "country": "Canada",
+      "institution": "Bank of Canada",
+      "rate": 4.25,
+      "rateType": "Target for the Overnight Rate",
+      "mandate": "Inflation Control Target (2% Midpoint)",
+      "currency": "CAD",
+      "fxUsd": 0.741,
+      "cbdc": "Contingency Research",
+      "flag": "\ud83c\udde8\ud83c\udde6"
+    },
+    {
+      "cca3": "AUS",
+      "country": "Australia",
+      "institution": "Reserve Bank of Australia",
+      "rate": 4.35,
+      "rateType": "Cash Rate Target",
+      "mandate": "Currency Stability, Full Employment & Prosperity",
+      "currency": "AUD",
+      "fxUsd": 0.678,
+      "cbdc": "Wholesale Research (Project Acacia)",
+      "flag": "\ud83c\udde6\ud83c\uddfa"
+    },
+    {
+      "cca3": "BRA",
+      "country": "Brazil",
+      "institution": "Banco Central do Brasil",
+      "rate": 10.5,
+      "rateType": "Selic Target Rate",
+      "mandate": "Price Stability (3% Inflation Target) & Financial Efficiency",
+      "currency": "BRL",
+      "fxUsd": 0.18,
+      "cbdc": "Pilot Phase (Drex)",
+      "flag": "\ud83c\udde7\ud83c\uddf7"
+    },
+    {
+      "cca3": "KOR",
+      "country": "South Korea",
+      "institution": "Bank of Korea",
+      "rate": 3.25,
+      "rateType": "Base Rate",
+      "mandate": "Price Stability (2.0% Inflation Target)",
+      "currency": "KRW",
+      "fxUsd": 0.00075,
+      "cbdc": "Usability Test with Commercial Banks",
+      "flag": "\ud83c\uddf0\ud83c\uddf7"
+    },
+    {
+      "cca3": "MEX",
+      "country": "Mexico",
+      "institution": "Banco de M\u00e9xico (Banxico)",
+      "rate": 10.75,
+      "rateType": "Overnight Interbank Rate",
+      "mandate": "Purchasing Power Stability (3% \u00b11% Inflation Target)",
+      "currency": "MXN",
+      "fxUsd": 0.051,
+      "cbdc": "DCEP Framework Planning",
+      "flag": "\ud83c\uddf2\ud83c\uddfd"
+    },
+    {
+      "cca3": "SAU",
+      "country": "Saudi Arabia",
+      "institution": "Saudi Central Bank (SAMA)",
+      "rate": 5.5,
+      "rateType": "Repo Rate",
+      "mandate": "Currency Peg Stability (SAR to USD) & Financial Health",
+      "currency": "SAR",
+      "fxUsd": 0.266,
+      "cbdc": "Project Aber Cross-Border Wholesale Pilot",
+      "flag": "\ud83c\uddf8\ud83c\udde6"
+    },
+    {
+      "cca3": "ARE",
+      "country": "United Arab Emirates",
+      "institution": "Central Bank of the UAE",
+      "rate": 5.4,
+      "rateType": "Base Rate (Overnight Deposit)",
+      "mandate": "Fixed Exchange Rate Regime (AED to USD) & Financial Stability",
+      "currency": "AED",
+      "fxUsd": 0.272,
+      "cbdc": "Digital Dirham Live Issuance Strategy",
+      "flag": "\ud83c\udde6\ud83c\uddea"
+    },
+    {
+      "cca3": "SGP",
+      "country": "Singapore",
+      "institution": "Monetary Authority of Singapore",
+      "rate": 3.5,
+      "rateType": "SORA Benchmark Equivalent",
+      "mandate": "Price Stability via S$NEER Trade-Weighted Policy Band",
+      "currency": "SGD",
+      "fxUsd": 0.772,
+      "cbdc": "Project Orchid & Purpose-Bound Money",
+      "flag": "\ud83c\uddf8\ud83c\uddec"
+    },
+    {
+      "cca3": "NZL",
+      "country": "New Zealand",
+      "institution": "Reserve Bank of New Zealand",
+      "rate": 5.25,
+      "rateType": "Official Cash Rate (OCR)",
+      "mandate": "Price Stability (1-3% Target) & Maximum Sustainable Employment",
+      "currency": "NZD",
+      "fxUsd": 0.625,
+      "cbdc": "Digital Cash Stage 2 Exploration",
+      "flag": "\ud83c\uddf3\ud83c\uddff"
+    },
+    {
+      "cca3": "NOR",
+      "country": "Norway",
+      "institution": "Norges Bank",
+      "rate": 4.5,
+      "rateType": "Policy Rate",
+      "mandate": "Price Stability (2% Inflation Target) & High Employment",
+      "currency": "NOK",
+      "fxUsd": 0.095,
+      "cbdc": "DSP Experimental Prototype Testing",
+      "flag": "\ud83c\uddf3\ud83c\uddf4"
+    },
+    {
+      "cca3": "SWE",
+      "country": "Sweden",
+      "institution": "Sveriges Riksbank",
+      "rate": 3.5,
+      "rateType": "Policy Rate",
+      "mandate": "Price Stability (2% CPIF Target)",
+      "currency": "SEK",
+      "fxUsd": 0.098,
+      "cbdc": "e-krona Technical Pilot Completed",
+      "flag": "\ud83c\uddf8\ud83c\uddea"
+    },
+    {
+      "cca3": "ZAF",
+      "country": "South Africa",
+      "institution": "South African Reserve Bank",
+      "rate": 8.0,
+      "rateType": "Repo Rate",
+      "mandate": "Price Stability (3-6% Target Band) & Balanced Growth",
+      "currency": "ZAR",
+      "fxUsd": 0.056,
+      "cbdc": "Project Khokha 2 Wholesale Trial",
+      "flag": "\ud83c\uddff\ud83c\udde6"
+    },
+    {
+      "cca3": "TUR",
+      "country": "Turkey",
+      "institution": "Central Bank of the Republic of T\u00fcrkiye",
+      "rate": 50.0,
+      "rateType": "One-Week Repo Rate",
+      "mandate": "Price Stability & Disinflation Path",
+      "currency": "TRY",
+      "fxUsd": 0.029,
+      "cbdc": "Digital Turkish Lira Phase 2 Trials",
+      "flag": "\ud83c\uddf9\ud83c\uddf7"
+    }
+  ],
+  "payment_rails": [
+    {
+      "id": "SWIFT",
+      "name": "SWIFT Network",
+      "operator": "SWIFT SCRL (Cooperative)",
+      "type": "Messaging / Settlement Instructions",
+      "currency": "Multi-Currency (200+ countries)",
+      "hours": "24/7/365",
+      "standard": "ISO 20022 / MT",
+      "settlement": "Correspondent Banking / Bounded",
+      "status": "OPEN",
+      "avgDailyVol": "$5.0 Trillion",
+      "description": "Primary international financial messaging network interconnecting 11,000+ member institutions globally."
+    },
+    {
+      "id": "FEDWIRE",
+      "name": "Fedwire Funds Service",
+      "operator": "Federal Reserve Banks",
+      "type": "RTGS (Real-Time Gross Settlement)",
+      "currency": "USD",
+      "hours": "21:00 Sun - 19:00 Mon-Fri ET (~22h/day)",
+      "standard": "ISO 20022 / FAIM",
+      "settlement": "Central Bank Money (Immediate Finality)",
+      "status": "OPEN",
+      "avgDailyVol": "$4.2 Trillion",
+      "description": "US wholesale real-time gross settlement system for large-value, time-critical interbank payments."
+    },
+    {
+      "id": "CHIPS",
+      "name": "CHIPS",
+      "operator": "The Clearing House Payments Co.",
+      "type": "Continuous Net & Gross Settlement",
+      "currency": "USD",
+      "hours": "09:00 - 17:00 ET Mon-Fri",
+      "standard": "ISO 20022",
+      "settlement": "Private Netting + Fedwire Finality",
+      "status": "OPEN",
+      "avgDailyVol": "$1.8 Trillion",
+      "description": "Primary private-sector USD clearing network for high-value domestic and international cross-border trades."
+    },
+    {
+      "id": "TARGET2",
+      "name": "T2 / TARGET2",
+      "operator": "Eurosystem (ECB)",
+      "type": "RTGS (Real-Time Gross Settlement)",
+      "currency": "EUR",
+      "hours": "07:00 - 18:00 CET Mon-Fri",
+      "standard": "ISO 20022",
+      "settlement": "Central Bank Money (Eurosystem)",
+      "status": "OPEN",
+      "avgDailyVol": "\u20ac2.2 Trillion",
+      "description": "Eurozone real-time gross settlement system owned and operated by the Eurosystem for wholesale transfers."
+    },
+    {
+      "id": "SEPA_INSTANT",
+      "name": "SEPA Instant Credit Transfer",
+      "operator": "European Payments Council / Clearing Houses",
+      "type": "Instant Retail & Commercial Payments",
+      "currency": "EUR",
+      "hours": "24/7/365",
+      "standard": "ISO 20022 / EPC",
+      "settlement": "RT1 / TIPS Central Bank Money",
+      "status": "OPEN",
+      "avgDailyVol": "\u20ac45 Billion",
+      "description": "Pan-European instant credit transfer scheme settling transactions under 10 seconds across 36 SEPA nations."
+    },
+    {
+      "id": "UPI",
+      "name": "Unified Payments Interface (UPI)",
+      "operator": "National Payments Corporation of India (NPCI)",
+      "type": "Instant Retail & Commercial Clearing",
+      "currency": "INR",
+      "hours": "24/7/365",
+      "standard": "IMPS / Virtual Payment Address (VPA)",
+      "settlement": "RBI Central Net Settlement",
+      "status": "OPEN",
+      "avgDailyVol": "\u20b965,000 Crore (~$7.8B)",
+      "description": "High-volume real-time mobile payment system in India powering 14+ billion monthly consumer and merchant transactions."
+    },
+    {
+      "id": "CIPS",
+      "name": "Cross-Border Interbank Payment System",
+      "operator": "CIPS Co., Ltd. (PBOC Backed)",
+      "type": "RTGS & Hybrid Netting",
+      "currency": "CNY / CNH",
+      "hours": "24h on business days (UTC+8)",
+      "standard": "ISO 20022",
+      "settlement": "PBOC Central Bank Clearing",
+      "status": "OPEN",
+      "avgDailyVol": "\u00a5400 Billion (~$55B)",
+      "description": "China's onshore clearing infrastructure for international yuan-denominated cross-border trade and financial transactions."
+    },
+    {
+      "id": "PIX",
+      "name": "Pix Instant Payments",
+      "operator": "Banco Central do Brasil (BCB)",
+      "type": "Instant Retail & Wholesale Settlement",
+      "currency": "BRL",
+      "hours": "24/7/365",
+      "standard": "ISO 20022 / SPI",
+      "settlement": "BCB Instant Payment System (SPI)",
+      "status": "OPEN",
+      "avgDailyVol": "R$75 Billion (~$13.5B)",
+      "description": "Brazilian central bank-mandated 24/7 instant payment rail interconnecting banks, fintechs, and government payments."
+    },
+    {
+      "id": "FEDNOW",
+      "name": "FedNow Service",
+      "operator": "Federal Reserve Banks",
+      "type": "Instant Retail & Wholesale Clearing",
+      "currency": "USD",
+      "hours": "24/7/365",
+      "standard": "ISO 20022",
+      "settlement": "Federal Reserve Master Accounts",
+      "status": "OPEN",
+      "avgDailyVol": "Growing ($3.5B+)",
+      "description": "Federal Reserve instant payment service operating 24/7/365 with immediate gross settlement for US depository institutions."
+    },
+    {
+      "id": "CHAPS",
+      "name": "CHAPS Clearing",
+      "operator": "Bank of England",
+      "type": "RTGS (Real-Time Gross Settlement)",
+      "currency": "GBP",
+      "hours": "06:00 - 18:00 London Mon-Fri",
+      "standard": "ISO 20022",
+      "settlement": "Bank of England Reserve Accounts",
+      "status": "OPEN",
+      "avgDailyVol": "\u00a3360 Billion",
+      "description": "United Kingdom's wholesale real-time gross settlement system for high-value sterling interbank transactions."
+    },
+    {
+      "id": "SPEI",
+      "name": "Sistema de Pagos Electr\u00f3nicos Interbancarios (SPEI)",
+      "operator": "Banco de M\u00e9xico (Banxico)",
+      "type": "Instant Payment / RTGS Hybrid",
+      "currency": "MXN",
+      "hours": "24/7/365",
+      "standard": "ISO 20022 / XML",
+      "settlement": "Banxico Central Accounts",
+      "status": "OPEN",
+      "avgDailyVol": "MXN $580 Billion (~$30B)",
+      "description": "Mexico's national electronic interbank payment network operated directly by the central bank."
+    },
+    {
+      "id": "PROMPTPAY",
+      "name": "PromptPay Real-Time Rail",
+      "operator": "National ITMX / Bank of Thailand",
+      "type": "Instant Retail & Merchant Clearing",
+      "currency": "THB",
+      "hours": "24/7/365",
+      "standard": "ISO 20022",
+      "settlement": "BOT BAHTNET Netting",
+      "status": "OPEN",
+      "avgDailyVol": "THB 120 Billion (~$3.6B)",
+      "description": "Thailand national real-time payment rail with cross-border linkages to Singapore (PayNow) and Malaysia (DuitNow)."
+    },
+    {
+      "id": "FAST",
+      "name": "Fast And Secure Transfers (FAST)",
+      "operator": "Banking Computer Services / MAS",
+      "type": "Instant Retail & Corporate Rail",
+      "currency": "SGD",
+      "hours": "24/7/365",
+      "standard": "ISO 20022",
+      "settlement": "MEPS+ Central Clearing",
+      "status": "OPEN",
+      "avgDailyVol": "SGD $12 Billion (~$9.3B)",
+      "description": "24/7 electronic funds transfer service for instant SGD settlement across Singapore banks."
+    },
+    {
+      "id": "SARIE",
+      "name": "Saudi Arabian Interbank Express (SARIE)",
+      "operator": "Saudi Central Bank (SAMA)",
+      "type": "RTGS & Instant IPS",
+      "currency": "SAR",
+      "hours": "24/7/365",
+      "standard": "ISO 20022",
+      "settlement": "SAMA Reserve Accounts",
+      "status": "OPEN",
+      "avgDailyVol": "SAR 210 Billion (~$56B)",
+      "description": "High-value and retail electronic payments backbone for the financial sector across Saudi Arabia."
+    },
+    {
+      "id": "NPP",
+      "name": "New Payments Platform (NPP)",
+      "operator": "Australian Payments Plus / RBA",
+      "type": "Instant Retail & Wholesale Clearing",
+      "currency": "AUD",
+      "hours": "24/7/365",
+      "standard": "ISO 20022",
+      "settlement": "RBA Fast Settlement Service (FSS)",
+      "status": "OPEN",
+      "avgDailyVol": "AUD $18 Billion (~$12.2B)",
+      "description": "Australia open access infrastructure for mutually beneficial, instant, data-rich payment routing."
+    },
+    {
+      "id": "T2S",
+      "name": "TARGET2-Securities (T2S)",
+      "operator": "Eurosystem (ECB)",
+      "type": "Securities Settlement & DvP",
+      "currency": "EUR & DKK",
+      "hours": "07:00 - 18:00 CET Mon-Fri",
+      "standard": "ISO 20022",
+      "settlement": "Central Bank Money DvP",
+      "status": "OPEN",
+      "avgDailyVol": "\u20ac1.1 Trillion",
+      "description": "Eurosystem single technical platform for domestic and cross-border delivery-versus-payment securities transactions."
+    }
+  ],
+  "news_items": [
+    {
+      "id": "NWS-001",
+      "timestamp": "08:42",
+      "category": "Monetary Policy",
+      "headline": "Fed holds rates at 5.25%\u20135.50%, signals two cuts by year-end",
+      "summary": "FOMC minutes confirm data-dependent stance. Dot plot revised down to two 25bps cuts in 2026, contingent on PCE falling below 2.3%.",
+      "source": "Bloomberg",
+      "entities": [
+        "Federal Reserve",
+        "USD",
+        "FOMC"
+      ],
+      "flag": null,
+      "urgency": "HIGH",
+      "feed_source": "World Money Terminal (seed feed)"
+    },
+    {
+      "id": "NWS-002",
+      "timestamp": "08:31",
+      "category": "AML Compliance",
+      "headline": "FATF grey-lists three jurisdictions in updated plenary report",
+      "summary": "UAE, Jordan, and Namibia face enhanced monitoring. Cross-border flows through Cayman and British Virgin Islands flagged for additional correspondent banking scrutiny.",
+      "source": "FATF",
+      "entities": [
+        "AE",
+        "KY",
+        "FATF"
+      ],
+      "flag": "Compliance Alert",
+      "urgency": "CRITICAL",
+      "feed_source": "World Money Terminal (seed feed)"
+    },
+    {
+      "id": "NWS-003",
+      "timestamp": "08:15",
+      "category": "Corporate Action",
+      "headline": "Jio Financial Services JV with BlackRock receives SEBI approval",
+      "summary": "The \u20b93,600 Cr joint venture asset management entity has received conditional regulatory clearance from SEBI. Operations expected to commence Q1 2027.",
+      "source": "Reuters",
+      "entities": [
+        "JIO-IN",
+        "BLACKROCK-US",
+        "SEBI"
+      ],
+      "flag": null,
+      "urgency": "MEDIUM",
+      "feed_source": "World Money Terminal (seed feed)"
+    },
+    {
+      "id": "NWS-004",
+      "timestamp": "08:02",
+      "category": "Clearing Rails",
+      "headline": "SWIFT gpi achieves 94% same-day settlement rate across G20 corridors",
+      "summary": "Cross-border payment latency falls to sub-4-hour average. SEPA Instant and FedNow integration milestones accelerate adoption across AE\u2013IN\u2013US corridors.",
+      "source": "SWIFT",
+      "entities": [
+        "JPM-US",
+        "DB-DE",
+        "SWIFT"
+      ],
+      "flag": null,
+      "urgency": "LOW",
+      "feed_source": "World Money Terminal (seed feed)"
+    },
+    {
+      "id": "NWS-005",
+      "timestamp": "07:55",
+      "category": "Monetary Policy",
+      "headline": "ECB unexpectedly cuts deposit rate by 25bps to 3.50%",
+      "summary": "Governing Council cites slowing Eurozone CPI at 2.1% and deteriorating PMI data. EUR/USD moves to 1.0812 on the news.",
+      "source": "ECB",
+      "entities": [
+        "EUR",
+        "ECB",
+        "BNP-FR",
+        "DB-DE"
+      ],
+      "flag": null,
+      "urgency": "HIGH",
+      "feed_source": "World Money Terminal (seed feed)"
+    },
+    {
+      "id": "NWS-006",
+      "timestamp": "07:44",
+      "category": "AML Compliance",
+      "headline": "FinCEN issues SAR guidance on digital asset bridge transactions",
+      "summary": "New advisory requires enhanced due diligence for transactions routing through non-custodial bridges exceeding $10,000. Institutions have 90 days to comply.",
+      "source": "FinCEN",
+      "entities": [
+        "USD",
+        "FinCEN",
+        "TPAY-SG"
+      ],
+      "flag": "Regulatory Notice",
+      "urgency": "HIGH",
+      "feed_source": "World Money Terminal (seed feed)"
+    },
+    {
+      "id": "NWS-007",
+      "timestamp": "07:30",
+      "category": "Commodities",
+      "headline": "Gold surges 1.4% to $2,418/oz amid USD weakness and geopolitical tension",
+      "summary": "XAU/USD breaks above $2,400 resistance for first time in six weeks. ETF inflows of $1.2B recorded in 48 hours. Goldman Sachs raises 12-month target to $2,700.",
+      "source": "Bloomberg",
+      "entities": [
+        "GS-US",
+        "XAU",
+        "USD"
+      ],
+      "flag": null,
+      "urgency": "MEDIUM",
+      "feed_source": "World Money Terminal (seed feed)"
+    },
+    {
+      "id": "NWS-008",
+      "timestamp": "07:12",
+      "category": "Corporate Action",
+      "headline": "Deutsche Bank acquires 15% stake in Orion Capital Fund LP via secondary market",
+      "summary": "The acquisition values Orion Capital at approximately $890M. DB cites diversification into alternative assets and Cayman-domiciled fund structures.",
+      "source": "FT",
+      "entities": [
+        "DB-DE",
+        "ORION-KY"
+      ],
+      "flag": "High Exposure",
+      "urgency": "HIGH",
+      "feed_source": "World Money Terminal (seed feed)"
+    },
+    {
+      "id": "NWS-009",
+      "timestamp": "06:58",
+      "category": "Clearing Rails",
+      "headline": "RBI mandates real-time SWIFT message validation for all NOSTRO accounts above \u20b950Cr",
+      "summary": "Effective December 1, 2026. SBI and ICICI Bank given extended timeline to Q1 2027. Correspondent accounts with Cayman or BVI domicile require enhanced documentation.",
+      "source": "RBI",
+      "entities": [
+        "SBI-IN",
+        "ICICI-IN",
+        "INR"
+      ],
+      "flag": "Regulatory Notice",
+      "urgency": "MEDIUM",
+      "feed_source": "World Money Terminal (seed feed)"
+    },
+    {
+      "id": "NWS-010",
+      "timestamp": "06:40",
+      "category": "Monetary Policy",
+      "headline": "Bank of Japan maintains YCC policy but widens 10Y JGB band to \u00b11.25%",
+      "summary": "Surprise tweak sparks \u00a512T bond market repricing. USD/JPY falls 0.8% to 142.30. MUFG and Norinchukin face MTM losses on domestic fixed-income books.",
+      "source": "Bloomberg",
+      "entities": [
+        "JPY",
+        "MUFG-JP",
+        "BOJ"
+      ],
+      "flag": null,
+      "urgency": "HIGH",
+      "feed_source": "World Money Terminal (seed feed)"
+    }
+  ]
+}
