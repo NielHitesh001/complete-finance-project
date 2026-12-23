@@ -1,0 +1,136 @@
+{
+  "data_type": "SYNTHETIC_SAMPLE",
+  "disclaimer": "100% synthetic financial statements created solely for educational modeling. Does not represent any real company.",
+  "company_name": "Apex Precision Manufacturing Corp.",
+  "ticker": "APXM",
+  "sector": "Industrial Equipment & Precision Components",
+  "currency": "USD",
+  "units": "USD_MILLIONS",
+  "valuation_date": "2025-12-31",
+  "historical_statements": [
+    {
+      "period": "FY2023",
+      "income_statement": {
+        "revenue": 1120.00,
+        "cogs_ex_da": 649.60,
+        "sga_and_rd": 224.00,
+        "ebitda": 246.40,
+        "depreciation_and_amortization": 50.40,
+        "ebit": 196.00,
+        "interest_expense": 28.50,
+        "ebt": 167.50,
+        "income_tax_expense": 40.20,
+        "net_income": 127.30
+      },
+      "balance_sheet": {
+        "cash_and_equivalents": 145.00,
+        "accounts_receivable": 155.00,
+        "inventory": 135.00,
+        "prepaid_and_other_current_assets": 28.00,
+        "net_ppe": 560.00,
+        "accounts_payable": 112.00,
+        "accrued_operating_liabilities": 66.00,
+        "short_term_debt": 40.00,
+        "long_term_debt": 440.00,
+        "shareholders_equity": 365.00
+      },
+      "cash_flow_statement": {
+        "net_income": 127.30,
+        "depreciation_and_amortization": 50.40,
+        "change_in_nwc": 10.00,
+        "cash_from_operations": 167.70,
+        "capex": 61.60,
+        "net_debt_issuance": -20.00,
+        "dividends_and_buybacks": 55.00
+      }
+    },
+    {
+      "period": "FY2024",
+      "income_statement": {
+        "revenue": 1210.00,
+        "cogs_ex_da": 695.75,
+        "sga_and_rd": 235.95,
+        "ebitda": 278.30,
+        "depreciation_and_amortization": 54.45,
+        "ebit": 223.85,
+        "interest_expense": 27.35,
+        "ebt": 196.50,
+        "income_tax_expense": 47.16,
+        "net_income": 149.34
+      },
+      "balance_sheet": {
+        "cash_and_equivalents": 164.75,
+        "accounts_receivable": 167.00,
+        "inventory": 145.00,
+        "prepaid_and_other_current_assets": 30.25,
+        "net_ppe": 574.00,
+        "accounts_payable": 120.50,
+        "accrued_operating_liabilities": 70.50,
+        "short_term_debt": 40.00,
+        "long_term_debt": 420.00,
+        "shareholders_equity": 430.00
+      },
+      "cash_flow_statement": {
+        "net_income": 149.34,
+        "depreciation_and_amortization": 54.45,
+        "change_in_nwc": 11.25,
+        "cash_from_operations": 192.54,
+        "capex": 68.45,
+        "net_debt_issuance": -20.00,
+        "dividends_and_buybacks": 84.34
+      }
+    },
+    {
+      "period": "FY2025",
+      "income_statement": {
+        "revenue": 1300.00,
+        "cogs_ex_da": 741.00,
+        "sga_and_rd": 253.50,
+        "ebitda": 305.50,
+        "depreciation_and_amortization": 58.50,
+        "ebit": 247.00,
+        "interest_expense": 26.00,
+        "ebt": 221.00,
+        "income_tax_expense": 53.04,
+        "net_income": 167.96
+      },
+      "balance_sheet": {
+        "cash_and_equivalents": 190.50,
+        "accounts_receivable": 179.50,
+        "inventory": 155.50,
+        "prepaid_and_other_current_assets": 32.50,
+        "net_ppe": 587.00,
+        "accounts_payable": 129.00,
+        "accrued_operating_liabilities": 76.00,
+        "short_term_debt": 40.00,
+        "long_term_debt": 400.00,
+        "shareholders_equity": 500.00
+      },
+      "cash_flow_statement": {
+        "net_income": 167.96,
+        "depreciation_and_amortization": 58.50,
+        "change_in_nwc": 11.25,
+        "cash_from_operations": 215.21,
+        "capex": 71.50,
+        "net_debt_issuance": -20.00,
+        "dividends_and_buybacks": 97.96
+      }
+    }
+  ],
+  "market_and_wacc_inputs": {
+    "current_share_price": 56.00,
+    "diluted_shares_millions": 50.00,
+    "risk_free_rate": 0.0425,
+    "expected_market_return": 0.0975,
+    "unlevered_asset_beta": 0.92
+  },
+  "forecast_assumptions": {
+    "projection_years": ["FY2026E", "FY2027E", "FY2028E", "FY2029E", "FY2030E"],
+    "revenue_growth_rates": [0.070, 0.065, 0.060, 0.055, 0.050],
+    "ebit_margins": [0.192, 0.195, 0.198, 0.200, 0.200],
+    "da_pct_of_revenue": [0.045, 0.045, 0.045, 0.045, 0.045],
+    "capex_pct_of_revenue": [0.054, 0.053, 0.052, 0.050, 0.048],
+    "nwc_pct_of_revenue": [0.125, 0.125, 0.125, 0.125, 0.125],
+    "terminal_growth_rate": 0.025
+  }
+}
