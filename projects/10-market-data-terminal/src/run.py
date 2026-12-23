@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from pathlib import Path
 
 try:
@@ -45,17 +46,16 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args) -> None:
+    if not args.host.strip() or not 1 <= args.port <= 65535:
+        raise ValueError("Expected nonempty host and a port from 1 to 65535.")
     app = create_app(world_money_path=args.world_money_path)
     out_html = export_static_dashboard(app, Path(args.output_dir) / "dashboard.html")
     state = app.config["TERMINAL_STATE_FN"](include_series=False)
     prov = state["provenance"]
     wm = state["world_money"]["graph_summary"]
 
-    print("=" * 74)
-    print(f"NOTICE: {prov['notice']}")
-    print("=" * 74)
+    logging.info("%s", prov["notice"])
     print("Project 10 — Market Data Terminal (Research Dashboard)")
     print("-" * 74)
     print(f"World Money mode : {prov['world_money_mode']} ({prov['world_money_source']})")
@@ -66,12 +66,26 @@ def main() -> None:
     )
     print(f"Instruments      : {len(state['watchlist'])} ({prov['market_data_type']})")
     print(f"Headlines        : {len(state['news'])} merged items")
-    print(f"Active alerts    : {len(state['alerts'])} triggered across {len(state['alert_rules'])} rules")
+    print(
+        f"Active alerts    : {len(state['alerts'])} triggered across {len(state['alert_rules'])} rules"
+    )
     print(f"Exported HTML    : {out_html}")
 
     if not args.build_only:
-        print(f"Starting server  : http://{args.host}:{args.port}")
+        logging.info("Starting server on %s:%s", args.host, args.port)
         app.run(host=args.host, port=args.port, debug=False)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Loading dashboard for %s", args.output_dir)
+    try:
+        _run(args)
+    except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:
+        logging.error("Dashboard failed: %s", exc)
+        raise SystemExit(1) from None
+    logging.info("Dashboard run complete")
 
 
 if __name__ == "__main__":

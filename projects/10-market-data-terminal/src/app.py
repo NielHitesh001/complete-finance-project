@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +29,7 @@ DEFAULT_FEED_PATH = PROJECT_ROOT / "data" / "synthetic_market_feed.json"
 
 def _build_watchlist(analyzed: dict[str, dict[str, object]]) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
-    for sym, info in analyzed.items():
+    for info in analyzed.values():
         rows.append(
             {
                 key: info[key]
@@ -107,7 +106,7 @@ def create_app(
         initial_state = terminal_payload(include_series=True)
         return render_template(
             "dashboard.html",
-            initial_state_json=json.dumps(initial_state),
+            initial_state=initial_state,
         )
 
     @app.get("/api/health")
@@ -200,6 +199,12 @@ def create_app(
 
 def export_static_dashboard(app: Flask, output_path: str | Path) -> Path:
     """Render a self-contained offline HTML snapshot via Flask's test client."""
+    if (
+        not isinstance(app, Flask)
+        or not isinstance(output_path, (str, Path))
+        or not str(output_path).strip()
+    ):
+        raise ValueError("Expected Flask app and nonempty output path.")
     out_path = Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     client = app.test_client()

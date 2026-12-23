@@ -31,7 +31,7 @@ workspace (`/Volumes/Niel/World_money_updates`).
 - `GET /api/alerts` — Active rules and triggered alerts
 - `POST /api/alerts/rules` — Add a new alert rule and re-evaluate live
 
-## Data Provenance
+## Input & Data Provenance
 
 - **World Money Terminal data:** Read-only cached/seed snapshot from
   `/Volumes/Niel/World_money_updates` (`541` nodes, `406` links, `29` FX rates,
@@ -42,6 +42,12 @@ workspace (`/Volumes/Niel/World_money_updates`).
   daily OHLCV bars across `AAPL`, `MSFT`, `JPM`, `SPY`, `GLD`, `EURUSD`).
 - **Not live broker execution data.** Provenance badges are shown directly in
   the dashboard header.
+
+## Output
+
+The default command writes `output/dashboard.html` and serves the same
+dashboard locally. The HTML export includes the chart, alerts, and snapshot
+data. It requires a running server to add session alert rules.
 
 ## How to Run
 

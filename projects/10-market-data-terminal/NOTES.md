@@ -39,3 +39,17 @@ Financial dashboards should **never blur cached, seed, or synthetic data with
 live market feeds**. The top header explicitly badges both
 `WORLD_MONEY_CONNECTED` (or `FALLBACK_SNAPSHOT`) and `SYNTHETIC_SAMPLE`, so
 anyone opening the terminal knows immediately where every number came from.
+
+## 4. Snapshot and alert decisions
+
+Chart indicators use the current close and earlier bars only. The sample
+generator uses seed 42, and supplied bars must be ordered with unique dates
+and positive OHLC prices. An instrument may close before the feed date.
+Bars after that date are rejected. The terminal reads local snapshots,
+with an explicit logged fallback if the World Money graph is absent.
+
+Critical news rules follow the rule name and check critical headlines. A
+symbol-specific rule also requires an exact match in the headline's entity
+list. Session rules are held in memory. The standalone exported HTML keeps
+the alerts calculated when it was built. Snapshot JSON is encoded for
+script context before rendering.

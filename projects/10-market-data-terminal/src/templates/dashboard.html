@@ -399,7 +399,7 @@
   </main>
 
   <script>
-    window.__INITIAL_TERMINAL_STATE__ = {{ initial_state_json | safe }};
+    window.__INITIAL_TERMINAL_STATE__ = {{ initial_state | tojson }};
   </script>
   <script>
     (function () {
@@ -787,7 +787,7 @@
         renderNews();
       });
 
-      // Add Alert Rule (POST to Flask API when live; instant client-side evaluation if file://)
+      // Add Alert Rule (POST to Flask API when live; show static mode status for file URLs)
       document.getElementById("alert-rule-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const statusEl = document.getElementById("rule-status");
@@ -815,7 +815,7 @@
             return;
           }
         }
-        statusEl.textContent = "Static snapshot mode — run `python src/run.py` to persist custom alert rules.";
+        statusEl.textContent = "Static snapshot mode — run `python src/run.py` to add session alert rules.";
       });
 
       window.addEventListener("resize", () => renderChartSection());

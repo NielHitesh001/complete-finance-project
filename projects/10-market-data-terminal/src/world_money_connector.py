@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import asdict, dataclass
 import json
+import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -183,6 +185,13 @@ def _js_literal_to_json(raw_array: str) -> str:
 
 def parse_js_exported_array(js_text: str, export_name: str) -> list[dict[str, Any]]:
     """Extract and safely parse ``export const <export_name> = [...]`` without eval."""
+    if (
+        not isinstance(js_text, str)
+        or not isinstance(export_name, str)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", export_name)
+    ):
+        raise ValueError("Expected JavaScript source and a valid export name.")
+    js_text = _strip_js_comments_outside_strings(js_text)
     pattern = re.compile(rf"export\s+const\s+{re.escape(export_name)}\s*=\s*\[")
     match = pattern.search(js_text)
     if match is None:
@@ -221,7 +230,7 @@ def parse_js_exported_array(js_text: str, export_name: str) -> list[dict[str, An
     raw_array = js_text[start_idx:end_idx]
     json_str = _js_literal_to_json(raw_array)
     parsed = json.loads(json_str)
-    if not isinstance(parsed, list):
+    if not isinstance(parsed, list) or any(not isinstance(item, dict) for item in parsed):
         raise ValueError(f"Parsed export {export_name!r} is not a list.")
     return parsed
 
@@ -234,6 +243,9 @@ def _load_from_workspace(root: Path) -> WorldMoneySnapshot:
     banks_path = root / "data" / "centralBanksData.js"
     rails_path = root / "data" / "paymentRailsData.js"
 
+    for path in (graph_path, fx_path, policy_path, news_path, banks_path, rails_path):
+        if not path.resolve().is_relative_to(root.resolve()) or not path.is_file():
+            raise ValueError(f"Missing or external World Money source {path.name}.")
     graph_data = json.loads(graph_path.read_text(encoding="utf-8"))
     nodes = graph_data.get("nodes", [])
     links = graph_data.get("links", [])
@@ -262,9 +274,7 @@ def _load_from_workspace(root: Path) -> WorldMoneySnapshot:
     payment_rails = parse_js_exported_array(
         rails_path.read_text(encoding="utf-8"), "PAYMENT_RAILS_DATA"
     )
-    raw_news = parse_js_exported_array(
-        news_path.read_text(encoding="utf-8"), "INITIAL_NEWS_ITEMS"
-    )
+    raw_news = parse_js_exported_array(news_path.read_text(encoding="utf-8"), "INITIAL_NEWS_ITEMS")
     news_items: list[dict[str, object]] = []
     for item in raw_news:
         enriched = dict(item)
@@ -305,23 +315,49 @@ def _load_from_fallback(fallback_path: Path) -> WorldMoneySnapshot:
     )
 
 
+def _validate_snapshot(snapshot):
+    for key in (
+        "total_nodes",
+        "total_links",
+        "countries",
+        "central_banks",
+        "currencies",
+        "payment_rails",
+    ):
+        count = snapshot.graph_summary.get(key)
+        if type(count) is not int or count < 0:
+            raise ValueError(f"Invalid World Money graph count {key}.")
+    if not snapshot.fx_rates or any(
+        not math.isfinite(value) or value <= 0 for value in snapshot.fx_rates.values()
+    ):
+        raise ValueError("World Money FX rates must be finite and positive.")
+    for rows in (snapshot.news_items, snapshot.central_banks, snapshot.payment_rails):
+        if any(not isinstance(item, dict) for item in rows):
+            raise ValueError("Invalid World Money snapshot item.")
+    json.dumps(snapshot.to_dict(), allow_nan=False)
+    return snapshot
+
+
 def load_world_money_snapshot(
     world_money_path: str | Path | None = None,
     fallback_path: str | Path | None = None,
 ) -> WorldMoneySnapshot:
     """Load read-only World Money Terminal data, falling back cleanly if absent."""
     env_path = os.environ.get("WORLD_MONEY_PATH")
-    target = Path(world_money_path) if world_money_path is not None else (
-        Path(env_path) if env_path else DEFAULT_WORLD_MONEY_PATH
+    target = (
+        Path(world_money_path)
+        if world_money_path is not None
+        else (Path(env_path) if env_path else DEFAULT_WORLD_MONEY_PATH)
     )
     fb_path = Path(fallback_path) if fallback_path is not None else DEFAULT_FALLBACK_PATH
 
     required = target / "FinanceVault" / "_system" / "exports" / "world-money-graph.v1.json"
     if target.exists() and required.exists():
-        return _load_from_workspace(target)
+        return _validate_snapshot(_load_from_workspace(target))
 
     if fb_path.exists():
-        return _load_from_fallback(fb_path)
+        logging.warning("World Money workspace unavailable at %s, using %s", target, fb_path)
+        return _validate_snapshot(_load_from_fallback(fb_path))
 
     raise FileNotFoundError(
         f"Neither World Money workspace ({target}) nor fallback snapshot ({fb_path}) was found."

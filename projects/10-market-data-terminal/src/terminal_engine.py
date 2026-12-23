@@ -7,7 +7,7 @@ from World Money Terminal.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import json
 import math
 from pathlib import Path
@@ -63,11 +63,51 @@ class TriggeredAlert:
         return asdict(self)
 
 
+def _number(value, label):
+    if isinstance(value, (bool, np.bool_)) or not isinstance(
+        value, (int, float, np.integer, np.floating)
+    ):
+        raise ValueError(f"{label} must be a finite number.")
+    try:
+        result = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{label} must be a finite number.") from exc
+    if not math.isfinite(result) or abs(result) > 1e100:
+        raise ValueError(f"{label} must be a finite number within supported range.")
+    return result
+
+
+def _bar_date(value):
+    if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+        raise ValueError("Expected a YYYY-MM-DD date.")
+    return value
+
+
+def _validate_news(items):
+    if not isinstance(items, Sequence) or isinstance(items, (str, bytes)):
+        raise ValueError("News must be an array.")
+    for i, item in enumerate(items, 1):
+        if (
+            not isinstance(item, Mapping)
+            or not isinstance(item.get("headline"), str)
+            or not isinstance(item.get("entities", []), list)
+            or any(not isinstance(v, str) for v in item.get("entities", []))
+        ):
+            raise ValueError(f"Invalid news row {i}.")
+
+
 def generate_synthetic_market_feed(
     num_days: int = 90,
     seed: int = 42,
 ) -> dict[str, Any]:
     """Generate 90 days of deterministic synthetic OHLCV bars for 6 instruments."""
+    if (
+        type(num_days) is not int
+        or not 1 <= num_days <= 10_000
+        or type(seed) is not int
+        or seed < 0
+    ):
+        raise ValueError("Expected 1 to 10,000 bars and a nonnegative integer seed.")
     rng = np.random.default_rng(seed)
     end_date = datetime(2026, 12, 23)
     dates: list[str] = []
@@ -190,10 +230,29 @@ def generate_synthetic_market_feed(
 
 
 def load_market_feed(feed_path: str | Path) -> dict[str, Any]:
+    if not isinstance(feed_path, (str, Path)) or not str(feed_path).strip():
+        raise ValueError("Expected a market feed path.")
     path = Path(feed_path)
     if not path.exists():
         raise FileNotFoundError(f"Market feed file not found: {path}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    feed = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(feed, dict) or feed.get("data_type") != "SYNTHETIC_SAMPLE":
+        raise ValueError("Expected a labeled synthetic market feed.")
+    as_of = _bar_date(feed.get("as_of_date"))
+    if not isinstance(feed.get("instruments"), dict) or not feed["instruments"]:
+        raise ValueError("Market feed requires instruments.")
+    names = set()
+    for sym, spec in feed["instruments"].items():
+        norm = sym.upper()
+        if not sym.strip() or norm in names or norm == "ALL" or not isinstance(spec, dict):
+            raise ValueError(f"Invalid or duplicate instrument {sym}.")
+        names.add(norm)
+        bars = spec.get("bars")
+        _validate_bars(norm, spec, bars)
+        if bars[-1]["date"] > as_of:
+            raise ValueError(f"{sym} has bars later than the feed date.")
+    _validate_news(feed.get("market_news", []))
+    return feed
 
 
 def _rolling_sma(values: np.ndarray, window: int) -> list[float | None]:
@@ -228,6 +287,14 @@ def _rolling_bollinger(
 
 def compute_rsi(closes: np.ndarray, period: int = 14) -> list[float | None]:
     """Compute classic Wilder-smoothed RSI(period) bounded in [0, 100]."""
+    if type(period) is not int or period < 1:
+        raise ValueError("RSI period must be a positive integer.")
+    closes = np.asarray(closes)
+    if closes.ndim != 1 or not closes.size:
+        raise ValueError("RSI needs a nonempty price vector.")
+    closes = np.array([_number(v, "close") for v in closes])
+    if (closes <= 0).any():
+        raise ValueError("Close prices must be positive.")
     n = len(closes)
     out: list[float | None] = [None] * n
     if n <= period:
@@ -258,12 +325,39 @@ def compute_rsi(closes: np.ndarray, period: int = 14) -> list[float | None]:
     return out
 
 
+def _validate_bars(symbol, meta, bars):
+    if not isinstance(symbol, str) or not symbol.strip() or not isinstance(meta, Mapping):
+        raise ValueError("Expected symbol and instrument metadata.")
+    if not isinstance(bars, Sequence) or isinstance(bars, (str, bytes)) or not bars:
+        raise ValueError(f"{symbol} needs a nonempty bar sequence.")
+    decimals = meta.get("decimals", 2)
+    if type(decimals) is not int or not 0 <= decimals <= 12:
+        raise ValueError(f"Invalid price decimals for {symbol}.")
+    previous = ""
+    for i, b in enumerate(bars, 1):
+        try:
+            if not isinstance(b, Mapping):
+                raise ValueError("Expected bar object.")
+            observed = _bar_date(b["date"])
+            if observed <= previous:
+                raise ValueError("Dates must strictly increase.")
+            previous = observed
+            o, h, lo, c = (_number(b[name], name) for name in ("open", "high", "low", "close"))
+            if min(o, c) < 1e-100 or not 0 < lo <= min(o, c) <= max(o, c) <= h:
+                raise ValueError("Invalid OHLC ordering or price range.")
+            if type(b["volume"]) is not int or not 0 <= b["volume"] <= 2**53 - 1:
+                raise ValueError("Volume must be a nonnegative safe integer.")
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"{symbol} bar {i}: {exc}") from exc
+
+
 def analyze_symbol_bars(
     symbol: str,
     meta: Mapping[str, object],
     bars: Sequence[Mapping[str, object]],
 ) -> dict[str, object]:
     """Compute technical indicators and summary analytics for one symbol."""
+    _validate_bars(symbol, meta, bars)
     closes = np.array([float(b["close"]) for b in bars], dtype=np.float64)
     highs = np.array([float(b["high"]) for b in bars], dtype=np.float64)
     lows = np.array([float(b["low"]) for b in bars], dtype=np.float64)
@@ -355,7 +449,7 @@ class AlertManager:
             ("ALL", "RSI_BELOW", 32.0, "MEDIUM", "RSI(14) nearing oversold territory"),
             ("AAPL", "PRICE_ABOVE", 330.0, "HIGH", "AAPL upside breakout level"),
             ("EURUSD", "PRICE_BELOW", 1.09, "MEDIUM", "EURUSD downside support watch"),
-            ("ALL", "CRITICAL_NEWS", 1.0, "CRITICAL", "Flag CRITICAL/HIGH urgency headlines"),
+            ("ALL", "CRITICAL_NEWS", 1.0, "CRITICAL", "Flag CRITICAL urgency headlines"),
         ]
         for sym, rtype, thr, sev, note in defaults:
             if sym in self._valid_symbols:
@@ -380,14 +474,11 @@ class AlertManager:
             raise ValueError(
                 f"Unsupported rule_type {rule_type!r}. Allowed: {sorted(ALLOWED_RULE_TYPES)}"
             )
-        if isinstance(threshold, bool):
-            raise ValueError(f"threshold must be a finite number; got {threshold!r}.")
-        try:
-            thr = float(threshold)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"threshold must be a finite number; got {threshold!r}.") from exc
-        if not math.isfinite(thr):
-            raise ValueError(f"threshold must be a finite number; got {threshold!r}.")
+        thr = _number(threshold, "threshold")
+        if thr < 0 or (rtype.startswith("RSI_") and thr > 100):
+            raise ValueError("Threshold out of range for this rule.")
+        if not isinstance(note, str):
+            raise ValueError("note must be text.")
 
         sev = str(severity or "HIGH").strip().upper()
         if sev not in ALLOWED_SEVERITIES:
@@ -415,6 +506,9 @@ class AlertManager:
         analyzed_instruments: Mapping[str, Mapping[str, object]],
         news_items: Sequence[Mapping[str, object]],
     ) -> list[TriggeredAlert]:
+        if not isinstance(analyzed_instruments, Mapping):
+            raise ValueError("Expected analyzed instrument mapping.")
+        _validate_news(news_items)
         alerts: list[TriggeredAlert] = []
         seq = 1
 
@@ -445,10 +539,12 @@ class AlertManager:
             if rule.rule_type == "CRITICAL_NEWS":
                 for item in news_items:
                     urg = str(item.get("urgency", "")).upper()
-                    if urg == "CRITICAL":
+                    if urg == "CRITICAL" and (
+                        rule.symbol == "ALL" or rule.symbol in item.get("entities", [])
+                    ):
                         emit(
                             rule,
-                            "MACRO",
+                            "MACRO" if rule.symbol == "ALL" else rule.symbol,
                             urg,
                             "CRITICAL",
                             str(item.get("headline", "")),
@@ -469,17 +565,61 @@ class AlertManager:
                 vol = float(info["annualized_vol_20d_pct"])
 
                 if rule.rule_type == "PRICE_ABOVE" and px > rule.threshold:
-                    emit(rule, sym, f"{px:g}", f"> {rule.threshold:g}", f"{sym} closed at {px:g}, above {rule.threshold:g}.")
+                    emit(
+                        rule,
+                        sym,
+                        f"{px:g}",
+                        f"> {rule.threshold:g}",
+                        f"{sym} closed at {px:g}, above {rule.threshold:g}.",
+                    )
                 elif rule.rule_type == "PRICE_BELOW" and px < rule.threshold:
-                    emit(rule, sym, f"{px:g}", f"< {rule.threshold:g}", f"{sym} closed at {px:g}, below {rule.threshold:g}.")
+                    emit(
+                        rule,
+                        sym,
+                        f"{px:g}",
+                        f"< {rule.threshold:g}",
+                        f"{sym} closed at {px:g}, below {rule.threshold:g}.",
+                    )
                 elif rule.rule_type == "DAILY_MOVE_PCT" and abs(chg_pct) >= rule.threshold:
-                    emit(rule, sym, f"{chg_pct:+.2f}%", f"±{rule.threshold:.2f}%", f"{sym} moved {chg_pct:+.2f}% (threshold ±{rule.threshold:.2f}%).")
-                elif rule.rule_type == "RSI_ABOVE" and rsi is not None and float(rsi) >= rule.threshold:
-                    emit(rule, sym, f"{float(rsi):.1f}", f">= {rule.threshold:.1f}", f"{sym} RSI(14) at {float(rsi):.1f} (>= {rule.threshold:.1f}).")
-                elif rule.rule_type == "RSI_BELOW" and rsi is not None and float(rsi) <= rule.threshold:
-                    emit(rule, sym, f"{float(rsi):.1f}", f"<= {rule.threshold:.1f}", f"{sym} RSI(14) at {float(rsi):.1f} (<= {rule.threshold:.1f}).")
+                    emit(
+                        rule,
+                        sym,
+                        f"{chg_pct:+.2f}%",
+                        f"±{rule.threshold:.2f}%",
+                        f"{sym} moved {chg_pct:+.2f}% (threshold ±{rule.threshold:.2f}%).",
+                    )
+                elif (
+                    rule.rule_type == "RSI_ABOVE"
+                    and rsi is not None
+                    and float(rsi) >= rule.threshold
+                ):
+                    emit(
+                        rule,
+                        sym,
+                        f"{float(rsi):.1f}",
+                        f">= {rule.threshold:.1f}",
+                        f"{sym} RSI(14) at {float(rsi):.1f} (>= {rule.threshold:.1f}).",
+                    )
+                elif (
+                    rule.rule_type == "RSI_BELOW"
+                    and rsi is not None
+                    and float(rsi) <= rule.threshold
+                ):
+                    emit(
+                        rule,
+                        sym,
+                        f"{float(rsi):.1f}",
+                        f"<= {rule.threshold:.1f}",
+                        f"{sym} RSI(14) at {float(rsi):.1f} (<= {rule.threshold:.1f}).",
+                    )
                 elif rule.rule_type == "VOLATILITY_ABOVE" and vol >= rule.threshold:
-                    emit(rule, sym, f"{vol:.2f}%", f">= {rule.threshold:.2f}%", f"{sym} 20d ann. vol at {vol:.2f}% (>= {rule.threshold:.2f}%).")
+                    emit(
+                        rule,
+                        sym,
+                        f"{vol:.2f}%",
+                        f">= {rule.threshold:.2f}%",
+                        f"{sym} 20d ann. vol at {vol:.2f}% (>= {rule.threshold:.2f}%).",
+                    )
 
         severity_rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
         alerts.sort(key=lambda a: (severity_rank.get(a.severity, 9), a.alert_id))
