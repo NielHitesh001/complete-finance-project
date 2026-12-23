@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mini Athena — Integrated Cross-Asset Platform</title>
+<style>
+  :root {
+    --bg: #f3f5f8;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --ink: #111827;
+    --muted: #526071;
+    --border: #d8dee6;
+    --navy: #14263c;
+    --navy-2: #1e3756;
+    --accent: #0f5ea8;
+    --pos: #136f47;
+    --pos-bg: #e7f5ee;
+    --neg: #b42318;
+    --neg-bg: #fdeceb;
+    --warn: #9a5b00;
+    --warn-bg: #fef4e6;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  header {
+    background: var(--navy);
+    color: #fff;
+    padding: 14px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 3px solid var(--accent);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+  }
+  header .sub {
+    color: #c2d1e5;
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  .header-meta {
+    text-align: right;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #d7e2f0;
+  }
+  .badge-online {
+    display: inline-block;
+    background: #167a4e;
+    color: #fff;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 11px;
+    margin-bottom: 3px;
+  }
+  nav.tabs {
+    display: flex;
+    gap: 2px;
+    background: var(--navy-2);
+    padding: 0 24px;
+    overflow-x: auto;
+  }
+  nav.tabs button {
+    background: transparent;
+    border: none;
+    color: #c7d5e8;
+    padding: 11px 16px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border-bottom: 3px solid transparent;
+    white-space: nowrap;
+  }
+  nav.tabs button:hover { color: #fff; }
+  nav.tabs button.active {
+    color: #fff;
+    border-bottom-color: #63b3ff;
+    background: rgba(255,255,255,0.06);
+  }
+  main {
+    max-width: 1380px;
+    margin: 18px auto 36px;
+    padding: 0 20px;
+  }
+  .notice {
+    background: var(--warn-bg);
+    border: 1px solid #f0cfa0;
+    color: var(--warn);
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 12px;
+    margin-bottom: 16px;
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 14px;
+  }
+  .kpi .label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .kpi .value {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 700;
+    margin-top: 4px;
+    color: var(--navy);
+  }
+  .kpi .foot { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+  .card h2 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--navy);
+    border-bottom: 1px solid #edf0f4;
+    padding-bottom: 6px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    padding: 6px 8px;
+    border-bottom: 1px solid #eef1f5;
+    text-align: left;
+  }
+  th {
+    background: var(--surface-2);
+    color: var(--muted);
+    font-weight: 650;
+    font-size: 11px;
+  }
+  td.num, th.num {
+    text-align: right;
+    font-family: var(--mono);
+  }
+  .pill {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .pill.pos { background: var(--pos-bg); color: var(--pos); }
+  .pill.neg { background: var(--neg-bg); color: var(--neg); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .form-field label {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+    margin-bottom: 3px;
+  }
+  .form-field input, .form-field select {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 12px;
+    background: #fff;
+  }
+  button.primary {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 7px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.primary:hover { background: #0c4d8a; }
+  .result-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    margin-top: 8px;
+    white-space: pre-wrap;
+  }
+  canvas.chart {
+    width: 100%;
+    height: 220px;
+    display: block;
+    border: 1px solid #edf0f4;
+    border-radius: 4px;
+    background: #fcfdff;
+  }
+  .pos-txt { color: var(--pos); font-weight: 600; }
+  .neg-txt { color: var(--neg); font-weight: 600; }
+  footer {
+    text-align: center;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 10px 0 24px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Mini Athena</h1>
+    <div class="sub">Integrated Cross-Asset Pricing, Trading &amp; Risk Platform — Projects 1–16 Unified</div>
+  </div>
+  <div class="header-meta">
+    <div class="badge-online" id="hdr-status">16 / 16 ONLINE</div><br />
+    <span id="hdr-ts">As of —</span>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="active" data-tab="pricing">1. Cross-Asset Pricing &amp; IB</button>
+  <button data-tab="trading">2. Trading, OMS &amp; Exchange</button>
+  <button data-tab="risk">3. Enterprise Risk &amp; Treasury</button>
+  <button data-tab="wealth">4. Asset Mgmt, Wealth &amp; Fund Ops</button>
+  <button data-tab="fabric">5. Shared Data Fabric (P1–P16)</button>
+</nav>
+
+<main>
+  <div class="notice">
+    <strong>Data Provenance Notice:</strong> Project 1 uses real historical Yahoo Finance prices; Project 10 connects read-only to World Money Terminal + synthetic bars; Projects 2–9 and 11–16 use clearly-labeled synthetic sample data. Offline-ready — zero external CDN dependencies.
+  </div>
+
+  <!-- TAB 1: CROSS-ASSET PRICING & IB -->
+  <section id="tab-pricing" class="tab-panel active">
+    <div class="kpi-row" id="pricing-kpis"></div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Interactive Cross-Asset Pricer (Project 4 BS/DCF + Project 13 Corporate DCF)</h2>
+        <div class="form-grid">
+          <div class="form-field">
+            <label>Instrument</label>
+            <select id="px-kind">
+              <option value="option">European Option (BS)</option>
+              <option value="bond">Fixed-Rate Bond (DCF)</option>
+              <option value="dcf">Corporate DCF (P13 APXM)</option>
+            </select>
+          </div>
+          <div class="form-field opt-f"><label>Type</label><select id="opt-type"><option>CALL</option><option>PUT</option></select></div>
+          <div class="form-field opt-f"><label>Spot ($)</label><input id="opt-spot" type="number" step="0.5" value="100" /></div>
+          <div class="form-field opt-f"><label>Strike ($)</label><input id="opt-strike" type="number" step="0.5" value="100" /></div>
+          <div class="form-field opt-f"><label>Maturity (Y)</label><input id="opt-mat" type="number" step="0.25" value="1.0" /></div>
+          <div class="form-field opt-f"><label>Vol (dec)</label><input id="opt-vol" type="number" step="0.01" value="0.25" /></div>
+          <div class="form-field opt-f"><label>Rate (dec)</label><input id="opt-rate" type="number" step="0.005" value="0.05" /></div>
+          <div class="form-field bond-f" style="display:none"><label>Coupon (dec)</label><input id="bnd-cpn" type="number" step="0.005" value="0.05" /></div>
+          <div class="form-field bond-f" style="display:none"><label>Maturity (Y)</label><input id="bnd-mat" type="number" step="1" value="5" /></div>
+          <div class="form-field bond-f" style="display:none"><label>Yield (dec)</label><input id="bnd-yld" type="number" step="0.0025" value="0.045" /></div>
+          <div class="form-field dcf-f" style="display:none"><label>WACC Shift (bps)</label><input id="dcf-wacc" type="number" step="25" value="0" /></div>
+          <div class="form-field dcf-f" style="display:none"><label>Term g Shift (bps)</label><input id="dcf-g" type="number" step="25" value="0" /></div>
+        </div>
+        <button class="primary" id="btn-price">Calculate via Common Pricing Service</button>
+        <div class="result-box" id="price-output">Select parameters and click Calculate.</div>
+      </div>
+      <div class="card">
+        <h2>Corporate Valuation &amp; M&amp;A Deal Highlights (Projects 13 &amp; 14)</h2>
+        <table>
+          <thead><tr><th>Module</th><th>Metric</th><th class="num">Value</th></tr></thead>
+          <tbody id="ib-summary-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Cross-Asset Trading Book — Equities (P1), Options &amp; Bonds (P4)</h2>
+      <div class="grid-2">
+        <div>
+          <table>
+            <thead><tr><th>Equity</th><th class="num">Qty</th><th class="num">Spot</th><th class="num">Market Value</th></tr></thead>
+            <tbody id="book-eq-body"></tbody>
+          </table>
+        </div>
+        <div>
+          <table>
+            <thead><tr><th>Bond</th><th>Basis</th><th class="num">Unit Px</th><th class="num">MV (×25)</th><th class="num">DV01</th></tr></thead>
+            <tbody id="book-bnd-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <table style="margin-top:10px">
+        <thead><tr><th>Option ID</th><th>Type</th><th class="num">Spot/Strike</th><th class="num">Unit Px</th><th class="num">MV (10 ct)</th><th class="num">Delta</th><th class="num">Gamma</th><th class="num">Vega</th><th class="num">Theta</th></tr></thead>
+        <tbody id="book-opt-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 2: TRADING, OMS & EXCHANGE -->
+  <section id="tab-trading" class="tab-panel">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Live Order Ticket (OMS P2 → Exchange P3 → Surveillance P11)</h2>
+        <div class="form-grid">
+          <div class="form-field"><label>Account</label><select id="trd-acc"></select></div>
+          <div class="form-field"><label>Side</label><select id="trd-side"><option>BUY</option><option>SELL</option></select></div>
+          <div class="form-field"><label>Symbol</label><select id="trd-sym"></select></div>
+          <div class="form-field"><label>Quantity</label><input id="trd-qty" type="number" step="10" min="1" value="100" /></div>
+          <div class="form-field"><label>Limit Price ($)</label><input id="trd-px" type="number" step="0.25" value="342.50" /></div>
+        </div>
+        <button class="primary" id="btn-submit-order">Route Order Through Desk</button>
+        <div class="result-box" id="order-output">Order routing ready (crosses seeded maker liquidity or rests on book).</div>
+      </div>
+      <div class="card">
+        <h2>Live Level-2 Order Book (<span id="lob-sym-label">AAPL</span>)</h2>
+        <table>
+          <thead><tr><th>Side</th><th class="num">Lvl</th><th class="num">Price</th><th class="num">Qty</th><th>FIFO Queue</th></tr></thead>
+          <tbody id="lob-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>OMS Blotter (Live + Project 2 Baseline)</h2>
+        <table>
+          <thead><tr><th>Order ID</th><th>Sym</th><th>Side</th><th class="num">Qty</th><th class="num">Filled</th><th class="num">Limit</th><th>State</th></tr></thead>
+          <tbody id="oms-body"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>Trade Surveillance Alerts (Project 11 + Live Wash Check)</h2>
+        <table>
+          <thead><tr><th>ID</th><th>Rule</th><th>Severity</th><th>Sym</th><th>Reason</th></tr></thead>
+          <tbody id="surv-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: ENTERPRISE RISK & TREASURY -->
+  <section id="tab-risk" class="tab-panel">
+    <div class="card">
+      <h2>Firm-Wide Full-Revaluation Stress Test (Equities + Options + Bonds + Credit + Fund NAV)</h2>
+      <div class="form-grid">
+        <div class="form-field"><label>Equity Spot Shock (%)</label><input id="st-spot" type="number" step="5" value="-10" /></div>
+        <div class="form-field"><label>Rate Parallel Shift (bps)</label><input id="st-rate" type="number" step="25" value="100" /></div>
+        <div class="form-field"><label>Volatility Shock (vol pts)</label><input id="st-vol" type="number" step="1" value="5" /></div>
+      </div>
+      <button class="primary" id="btn-stress">Run Full Revaluation Stress</button>
+    </div>
+    <div class="kpi-row" id="risk-kpis"></div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>30-Day Treasury Liquidity Stress Curves (Project 9)</h2>
+        <canvas id="liq-canvas" class="chart" width="600" height="220"></canvas>
+      </div>
+      <div class="card">
+        <h2>Credit Risk, Payment Integrity &amp; Recon (Projects 6, 7 &amp; 8)</h2>
+        <table>
+          <thead><tr><th>Domain</th><th>Metric</th><th class="num">Value</th></tr></thead>
+          <tbody id="risk-ops-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Top Borrower Expected Losses (Project 6 Out-of-Sample Loan Book)</h2>
+      <table>
+        <thead><tr><th>Loan ID</th><th class="num">Income</th><th class="num">Credit Score</th><th class="num">Exposure</th><th class="num">PD %</th><th class="num">LGD %</th><th class="num">Expected Loss</th></tr></thead>
+        <tbody id="credit-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 4: ASSET MGMT, WEALTH & FUND OPS -->
+  <section id="tab-wealth" class="tab-panel">
+    <div class="kpi-row" id="wealth-kpis"></div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Fund Daily Net Asset Value (Project 15)</h2>
+        <canvas id="nav-canvas" class="chart" width="600" height="220"></canvas>
+      </div>
+      <div class="card">
+        <h2>Strategy Backtest Summary (Project 16 — Independent of HERMES)</h2>
+        <table>
+          <thead><tr><th>Metric</th><th class="num">Value</th></tr></thead>
+          <tbody id="bt-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Markowitz Optimal Portfolios (Project 5)</h2>
+        <table>
+          <thead><tr><th>Portfolio</th><th class="num">US Eq</th><th class="num">Intl Eq</th><th class="num">Corp Bd</th><th class="num">Treas.</th><th class="num">Gold</th><th class="num">Ret %</th><th class="num">Vol %</th><th class="num">Sharpe</th></tr></thead>
+          <tbody id="opt-body"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>Robo-Advisor Client Allocations (Project 12)</h2>
+        <table>
+          <thead><tr><th>Client</th><th>Goal</th><th>Tier</th><th class="num">Eq %</th><th class="num">FI %</th><th class="num">Gold %</th><th class="num">Sharpe</th></tr></thead>
+          <tbody id="robo-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: SHARED DATA FABRIC -->
+  <section id="tab-fabric" class="tab-panel">
+    <div class="card">
+      <h2>Unified Module Registry — Projects 1 through 16 (Read-Only Shared Data Layer)</h2>
+      <table>
+        <thead><tr><th class="num">#</th><th>Phase</th><th>Module</th><th>Status</th><th>Data Provenance</th><th>Headline Metric</th><th>Ingested Outputs</th></tr></thead>
+        <tbody id="fabric-body"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>World Money Terminal Macro Snapshot (Project 10 Connector)</h2>
+      <table>
+        <thead><tr><th>Metric</th><th class="num">Value</th></tr></thead>
+        <tbody id="wm-body"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>Mini Athena — Project 17 of the Complete Finance Project (Standalone, Offline-Ready, Read-Only Integration of Projects 1–16)</footer>
+
+<script>
+const STATE = {{ initial_state_json | safe }};
+
+function fmtUsd(v, dec=2) {
+  const n = Number(v || 0);
+  return (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+function fmtPct(v, dec=2) {
+  const n = Number(v || 0);
+  return (n >= 0 ? "+" : "") + n.toFixed(dec) + "%";
+}
+
+// Tabs
+document.querySelectorAll("nav.tabs button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("nav.tabs button").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    if (btn.dataset.tab === "risk") drawLiquidityChart();
+    if (btn.dataset.tab === "wealth") drawNavChart();
+  });
+});
+
+// Header
+document.getElementById("hdr-status").textContent = `${STATE.platform.modules_online} / ${STATE.platform.total_modules} ONLINE`;
+document.getElementById("hdr-ts").textContent = `Snapshot: ${STATE.platform.as_of_timestamp}`;
+
+// TAB 1: Pricing & IB
+function renderPricingTab() {
+  const s = STATE.cross_asset_book.sleeves;
+  const ag = STATE.cross_asset_book.aggregates;
+  document.getElementById("pricing-kpis").innerHTML = [
+    ["Total Cross-Asset Book", fmtUsd(s.total_mv), "Eq + Options + Bonds"],
+    ["Equities Sleeve (P1)", fmtUsd(s.equities_mv), "AAPL, MSFT, JPM, GLD"],
+    ["Options Sleeve (P4)", fmtUsd(s.options_mv), `Δ ${fmtUsd(ag.option_dollar_delta,0)} | ν ${fmtUsd(ag.option_vega_1volpt,0)}/pt`],
+    ["Bonds Sleeve (P4)", fmtUsd(s.bonds_mv), `Total DV01 ${fmtUsd(ag.bond_dv01)}/bp`],
+    ["DCF Base APXM (P13)", fmtUsd(STATE.dcf_live.implied_share_price), `WACC ${STATE.dcf_live.wacc_pct.toFixed(2)}% | g ${STATE.dcf_live.terminal_growth_pct.toFixed(2)}%`],
+  ].map(([l,v,f]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join("");
+
+  const dcfBase = STATE.data_layer.dcf_base_case;
+  const maBase = STATE.data_layer.ma_base_case;
+  document.getElementById("ib-summary-body").innerHTML = [
+    ["Project 13 DCF", "Enterprise Value (Base)", fmtUsd(dcfBase.enterprise_value_m) + "M"],
+    ["Project 13 DCF", "Implied Equity Value", fmtUsd(dcfBase.equity_value_m) + "M"],
+    ["Project 13 DCF", "Implied Share Price", fmtUsd(dcfBase.implied_share_price)],
+    ["Project 14 M&A", "Offer Price / Premium", `${fmtUsd(maBase.offer_price_per_share)} (+${Number(maBase.control_premium_pct).toFixed(1)}%)`],
+    ["Project 14 M&A", "Pro-Forma EPS (Accretion)", `${fmtUsd(maBase.pro_forma_eps)} (${fmtPct(maBase.eps_accretion_pct)})`],
+    ["Project 14 M&A", "Net Value Created (NPV)", fmtUsd(maBase.net_value_created_m) + "M"],
+  ].map(([m,k,v]) => `<tr><td>${m}</td><td>${k}</td><td class="num">${v}</td></tr>`).join("");
+
+  document.getElementById("book-eq-body").innerHTML = STATE.cross_asset_book.equities.map(e =>
+    `<tr><td><strong>${e.symbol}</strong></td><td class="num">${e.quantity}</td><td class="num">${fmtUsd(e.spot_price)}</td><td class="num">${fmtUsd(e.market_value)}</td></tr>`
+  ).join("");
+  document.getElementById("book-bnd-body").innerHTML = STATE.cross_asset_book.bonds.map(b =>
+    `<tr><td><strong>${b.instrument_id}</strong></td><td>${b.discount_basis}</td><td class="num">${fmtUsd(b.unit_price)}</td><td class="num">${fmtUsd(b.market_value)}</td><td class="num">${fmtUsd(b.position_dv01)}</td></tr>`
+  ).join("");
+  document.getElementById("book-opt-body").innerHTML = STATE.cross_asset_book.options.map(o =>
+    `<tr><td><strong>${o.instrument_id}</strong></td><td>${o.option_type}</td><td class="num">${o.spot}/${o.strike}</td><td class="num">${fmtUsd(o.unit_price,4)}</td><td class="num">${fmtUsd(o.market_value)}</td><td class="num">${o.delta.toFixed(4)}</td><td class="num">${o.gamma.toFixed(4)}</td><td class="num">${o.vega.toFixed(2)}</td><td class="num">${o.theta.toFixed(2)}</td></tr>`
+  ).join("");
+}
+
+document.getElementById("px-kind").addEventListener("change", e => {
+  const k = e.target.value;
+  document.querySelectorAll(".opt-f").forEach(el => el.style.display = k === "option" ? "" : "none");
+  document.querySelectorAll(".bond-f").forEach(el => el.style.display = k === "bond" ? "" : "none");
+  document.querySelectorAll(".dcf-f").forEach(el => el.style.display = k === "dcf" ? "" : "none");
+});
+
+document.getElementById("btn-price").addEventListener("click", async () => {
+  const k = document.getElementById("px-kind").value;
+  const payload = { kind: k };
+  if (k === "option") {
+    payload.option_type = document.getElementById("opt-type").value;
+    payload.spot = Number(document.getElementById("opt-spot").value);
+    payload.strike = Number(document.getElementById("opt-strike").value);
+    payload.maturity = Number(document.getElementById("opt-mat").value);
+    payload.volatility = Number(document.getElementById("opt-vol").value);
+    payload.rate = Number(document.getElementById("opt-rate").value);
+    payload.contracts = 10;
+  } else if (k === "bond") {
+    payload.face_value = 1000;
+    payload.coupon_rate = Number(document.getElementById("bnd-cpn").value);
+    payload.maturity = Number(document.getElementById("bnd-mat").value);
+    payload.yield_rate = Number(document.getElementById("bnd-yld").value);
+    payload.quantity = 25;
+  } else {
+    payload.wacc_shift_bps = Number(document.getElementById("dcf-wacc").value);
+    payload.growth_shift_bps = Number(document.getElementById("dcf-g").value);
+  }
+  const out = document.getElementById("price-output");
+  try {
+    const resp = await fetch("/api/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const data = await resp.json();
+    out.textContent = JSON.stringify(data, null, 2);
+  } catch {
+    out.textContent = "Live server not attached (static snapshot mode). Run python src/run.py for interactive API.";
+  }
+});
+
+// TAB 2: Trading
+function renderTradingTab(ts) {
+  const symSel = document.getElementById("trd-sym");
+  if (!symSel.options.length) {
+    ts.symbols.forEach(s => { const o = document.createElement("option"); o.value = s; o.textContent = s; symSel.appendChild(o); });
+    ts.accounts.forEach(a => { const o = document.createElement("option"); o.value = a; o.textContent = a; document.getElementById("trd-acc").appendChild(o); });
+    symSel.value = ts.focus_symbol;
+    document.getElementById("trd-px").value = (STATE.data_layer.spot_prices[ts.focus_symbol] || 100).toFixed(2);
+  }
+  const focus = symSel.value || ts.focus_symbol;
+  document.getElementById("lob-sym-label").textContent = focus;
+  const rows = ts.order_books[focus] || [];
+  document.getElementById("lob-body").innerHTML = rows.map(r =>
+    `<tr><td><span class="pill ${r.side === 'SELL' ? 'neg' : 'pos'}">${r.side}</span></td><td class="num">${r.level}</td><td class="num">${fmtUsd(r.price)}</td><td class="num">${r.total_quantity}</td><td style="font-family:var(--mono);font-size:11px">${r.resting_orders}</td></tr>`
+  ).join("");
+
+  const combinedOms = [...ts.live_oms_blotter, ...ts.historical_oms_blotter].slice(0, 12);
+  document.getElementById("oms-body").innerHTML = combinedOms.map(o =>
+    `<tr><td style="font-family:var(--mono)">${o.order_id}</td><td>${o.symbol}</td><td>${o.side}</td><td class="num">${o.quantity}</td><td class="num">${o.filled_quantity}</td><td class="num">${fmtUsd(o.limit_price)}</td><td><span class="pill ${o.state === 'FILLED' ? 'pos' : o.state === 'CANCELLED' ? 'neg' : 'warn'}">${o.state}</span></td></tr>`
+  ).join("");
+
+  const combinedAlerts = [...ts.live_surveillance_alerts, ...ts.historical_surveillance_alerts];
+  document.getElementById("surv-body").innerHTML = combinedAlerts.map(a =>
+    `<tr><td style="font-family:var(--mono)">${a.alert_id}</td><td>${a.rule_type}</td><td><span class="pill ${a.severity === 'CRITICAL' ? 'neg' : 'warn'}">${a.severity}</span></td><td>${a.symbol}</td><td>${a.reason}</td></tr>`
+  ).join("");
+}
+
+document.getElementById("trd-sym").addEventListener("change", e => {
+  const s = e.target.value;
+  document.getElementById("trd-px").value = (STATE.data_layer.spot_prices[s] || 100).toFixed(2);
+  renderTradingTab(STATE.trading_state);
+});
+
+document.getElementById("btn-submit-order").addEventListener("click", async () => {
+  const out = document.getElementById("order-output");
+  try {
+    const resp = await fetch("/api/trade/order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        account_id: document.getElementById("trd-acc").value,
+        side: document.getElementById("trd-side").value,
+        symbol: document.getElementById("trd-sym").value,
+        quantity: Number(document.getElementById("trd-qty").value),
+        limit_price: Number(document.getElementById("trd-px").value),
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) { out.textContent = "Error: " + data.error; return; }
+    STATE.trading_state = data.trading_state;
+    renderTradingTab(STATE.trading_state);
+    out.textContent = `Order ${data.order.order_id} -> ${data.order.state} | Filled: ${data.filled_quantity} | Resting: ${data.resting_quantity} | New Alerts: ${data.new_surveillance_alerts.length}`;
+  } catch {
+    out.textContent = "Live server not attached (static snapshot mode). Run python src/run.py for interactive order routing.";
+  }
+});
+
+// TAB 3: Risk & Treasury
+function renderRiskTab(rs) {
+  const rev = rs.cross_asset_revaluation;
+  const vc = rs.var_comparison;
+  const cr = rs.credit_risk;
+  const oc = rs.operational_compliance;
+  const fni = rs.fund_nav_impact;
+  document.getElementById("risk-kpis").innerHTML = [
+    ["Cross-Asset Stress P&L", fmtUsd(rev.total_pnl), `Eq ${fmtUsd(rev.equities_pnl,0)} | Opt ${fmtUsd(rev.options_pnl,0)} | Bd ${fmtUsd(rev.bonds_pnl,0)}`],
+    ["1-Day 95% / 99% Hist VaR", `${fmtUsd(vc.hist_var_95,0)} / ${fmtUsd(vc.hist_var_99,0)}`, `MC: ${fmtUsd(vc.mc_var_95,0)} / ${fmtUsd(vc.mc_var_99,0)}`],
+    ["Stressed Credit EL (P6)", fmtUsd(cr.stressed_expected_loss), `Base ${fmtUsd(cr.base_expected_loss)} (${cr.pd_multiplier.toFixed(2)}x PD)`],
+    ["Fund NAV Stress Est. (P15)", fmtUsd(fni.stressed_nav), `Est. P&L ${fmtUsd(fni.estimated_pnl)}`],
+    ["Liquidity Crisis Min (P9)", fmtUsd(rs.liquidity_risk.crisis_min_balance,0), `Buffer ${fmtUsd(rs.liquidity_risk.buffer_target,0)}`],
+  ].map(([l,v,f]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join("");
+
+  document.getElementById("risk-ops-body").innerHTML = [
+    ["Credit Risk (P6)", "Total Loan Exposure", fmtUsd(cr.total_exposure)],
+    ["Credit Risk (P6)", "Mean PD / Actual Defaults", `${STATE.data_layer.credit_summary.mean_pd_pct}% / ${STATE.data_layer.credit_summary.actual_defaults}`],
+    ["Payments (P7)", "Ledger Entries / Failures", `${STATE.data_layer.payment_ledger_summary.ledger_entries} / ${oc.payment_failures}`],
+    ["Payments (P7)", "Balance Conservation Diff", fmtUsd(STATE.data_layer.payment_ledger_summary.conservation_diff)],
+    ["Reconciliation (P8)", "Match Rate / Breaks", `${oc.recon_match_rate} / ${oc.recon_breaks}`],
+    ["Surveillance (P11)", "Hist. / Live Alerts", `${oc.historical_surveillance_alerts} / ${oc.live_surveillance_alerts}`],
+  ].map(([d,k,v]) => `<tr><td>${d}</td><td>${k}</td><td class="num">${v}</td></tr>`).join("");
+
+  document.getElementById("credit-body").innerHTML = STATE.data_layer.credit_top_loans.map(r =>
+    `<tr><td style="font-family:var(--mono)">${r.loan_id}</td><td class="num">${fmtUsd(r.annual_income,0)}</td><td class="num">${r.credit_history_score}</td><td class="num">${fmtUsd(r.exposure,0)}</td><td class="num">${(Number(r.probability_of_default)*100).toFixed(2)}%</td><td class="num">${(Number(r.loss_given_default)*100).toFixed(0)}%</td><td class="num">${fmtUsd(r.expected_loss)}</td></tr>`
+  ).join("");
+}
+
+document.getElementById("btn-stress").addEventListener("click", async () => {
+  try {
+    const resp = await fetch("/api/risk/stress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        spot_shock_pct: Number(document.getElementById("st-spot").value) / 100.0,
+        rate_shock_bps: Number(document.getElementById("st-rate").value),
+        vol_shock_pts: Number(document.getElementById("st-vol").value) / 100.0,
+      }),
+    });
+    const data = await resp.json();
+    if (resp.ok) { STATE.risk_snapshot = data; renderRiskTab(data); }
+  } catch {}
+});
+
+function drawLineChart(canvasId, seriesList, refLineVal, refLabel) {
+  const c = document.getElementById(canvasId);
+  if (!c) return;
+  const ctx = c.getContext("2d");
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  const pad = { l: 64, r: 16, t: 18, b: 28 };
+  const allVals = seriesList.flatMap(s => s.values);
+  if (refLineVal !== null) allVals.push(refLineVal);
+  let minY = Math.min(...allVals), maxY = Math.max(...allVals);
+  const margin = (maxY - minY) * 0.1 || 1;
+  minY -= margin; maxY += margin;
+  const n = seriesList[0].values.length;
+  const xPos = i => pad.l + (i / Math.max(1, n - 1)) * (W - pad.l - pad.r);
+  const yPos = v => H - pad.b - ((v - minY) / (maxY - minY)) * (H - pad.t - pad.b);
+
+  ctx.strokeStyle = "#e3e8ee"; ctx.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const val = minY + (k / 4) * (maxY - minY);
+    const y = yPos(val);
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    ctx.fillStyle = "#526071"; ctx.font = "10px monospace"; ctx.textAlign = "right";
+    ctx.fillText(Math.abs(val) >= 1e6 ? "$" + (val/1e6).toFixed(2) + "M" : "$" + Math.round(val/1e3) + "k", pad.l - 6, y + 3);
+  }
+  if (refLineVal !== null) {
+    const ry = yPos(refLineVal);
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = "#b42318";
+    ctx.beginPath(); ctx.moveTo(pad.l, ry); ctx.lineTo(W - pad.r, ry); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#b42318"; ctx.textAlign = "left"; ctx.fillText(refLabel, pad.l + 4, ry - 4);
+  }
+  seriesList.forEach((s, si) => {
+    ctx.strokeStyle = s.color; ctx.lineWidth = 2;
+    ctx.beginPath();
+    s.values.forEach((v, i) => { if (i === 0) ctx.moveTo(xPos(i), yPos(v)); else ctx.lineTo(xPos(i), yPos(v)); });
+    ctx.stroke();
+    ctx.fillStyle = s.color; ctx.textAlign = "left"; ctx.font = "10px sans-serif";
+    ctx.fillText(s.label, pad.l + 4 + si * 150, 12);
+  });
+}
+
+function drawLiquidityChart() {
+  const sc = STATE.data_layer.liquidity_scenarios;
+  const defs = [
+    ["baseline", "Baseline", "#136f47"],
+    ["receivables_delay", "Moderate Delay", "#0f5ea8"],
+    ["combined_liquidity_crisis", "Extreme Crisis", "#b42318"],
+  ].filter(([k]) => sc[k]);
+  drawLineChart(
+    "liq-canvas",
+    defs.map(([k, lbl, col]) => ({ label: lbl, color: col, values: sc[k].map(r => r.projected_balance) })),
+    STATE.data_layer.liquidity_summary.buffer_target,
+    "Min Buffer $1.00M"
+  );
+}
+
+function drawNavChart() {
+  const hist = STATE.data_layer.fund_nav_history;
+  drawLineChart(
+    "nav-canvas",
+    [{ label: "Daily Fund NAV ($)", color: "#0f5ea8", values: hist.map(r => Number(r.net_asset_value)) }],
+    null,
+    ""
+  );
+}
+
+// TAB 4: Wealth & Fund Ops
+function renderWealthTab() {
+  const fs = STATE.data_layer.fund_summary;
+  const bt = STATE.data_layer.backtest_summary;
+  document.getElementById("wealth-kpis").innerHTML = [
+    ["Ending Fund NAV (P15)", fmtUsd(fs.ending_nav), `${fs.latest_date} | Units ${fs.units_outstanding.toLocaleString("en-US",{maximumFractionDigits:1})}`],
+    ["NAV / Unit & TWR (P15)", fmtUsd(fs.ending_nav_per_unit, 4), `TWR ${fmtPct(fs.twr_pct)}`],
+    ["Backtest Net Ret (P16)", fmtPct(bt.net_total_return_pct), `Sharpe ${bt.net_sharpe.toFixed(3)} | Max DD -${bt.net_max_dd_pct.toFixed(2)}%`],
+    ["Backtest Friction (P16)", fmtUsd(bt.friction_cost), `${bt.num_trades} trades | Gross ${fmtPct(bt.gross_total_return_pct)}`],
+  ].map(([l,v,f]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join("");
+
+  document.getElementById("bt-body").innerHTML = [
+    ["Strategy", bt.strategy_name],
+    ["Net Ending Equity", fmtUsd(bt.net_ending_equity)],
+    ["Net / Gross / B&H Return", `${fmtPct(bt.net_total_return_pct)} / ${fmtPct(bt.gross_total_return_pct)} / ${fmtPct(bt.bah_total_return_pct)}`],
+    ["Net Max DD vs B&H Max DD", `-${bt.net_max_dd_pct.toFixed(2)}% vs -${bt.bah_max_dd_pct.toFixed(2)}%`],
+    ["In-Sample (70%) Return / Sharpe", `${fmtPct(bt.is_return_pct)} / ${bt.is_sharpe.toFixed(3)}`],
+    ["Out-of-Sample (30%) Return / Sharpe", `${fmtPct(bt.oos_return_pct)} / ${bt.oos_sharpe.toFixed(3)}`],
+  ].map(([k,v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("");
+
+  document.getElementById("opt-body").innerHTML = STATE.data_layer.optimized_portfolios.map(p =>
+    `<tr><td><strong>${p.portfolio}</strong></td><td class="num">${(Number(p.US_EQUITY)*100).toFixed(1)}%</td><td class="num">${(Number(p.INTL_EQUITY)*100).toFixed(1)}%</td><td class="num">${(Number(p.CORP_BOND)*100).toFixed(1)}%</td><td class="num">${(Number(p.US_TREASURY)*100).toFixed(1)}%</td><td class="num">${(Number(p.GOLD)*100).toFixed(1)}%</td><td class="num">${(Number(p.expected_return)*100).toFixed(2)}%</td><td class="num">${(Number(p.volatility)*100).toFixed(2)}%</td><td class="num">${Number(p.sharpe_ratio).toFixed(3)}</td></tr>`
+  ).join("");
+
+  document.getElementById("robo-body").innerHTML = STATE.data_layer.robo_portfolios.map(r =>
+    `<tr><td><strong>${r.name}</strong></td><td>${r.goal}</td><td>${r.tier}</td><td class="num">${Number(r.equity_pct).toFixed(1)}%</td><td class="num">${Number(r.fixed_income_pct).toFixed(1)}%</td><td class="num">${Number(r.gold_pct).toFixed(1)}%</td><td class="num">${Number(r.sharpe_ratio).toFixed(3)}</td></tr>`
+  ).join("");
+}
+
+// TAB 5: Shared Data Fabric
+function renderFabricTab() {
+  document.getElementById("fabric-body").innerHTML = STATE.data_layer.modules.map(m =>
+    `<tr><td class="num">${m.project_number}</td><td>${m.phase}</td><td><strong>${m.title}</strong></td><td><span class="pill pos">${m.status}</span></td><td>${m.data_provenance}</td><td style="font-family:var(--mono);font-size:11px">${m.headline_metric}</td><td style="font-family:var(--mono);font-size:10.5px">${m.output_files.join(", ")}</td></tr>`
+  ).join("");
+  const wm = STATE.data_layer.terminal_overview;
+  document.getElementById("wm-body").innerHTML = [
+    ["Connection Mode", wm.connection_mode],
+    ["Graph Nodes / Links", `${wm.graph_summary.total_nodes} / ${wm.graph_summary.total_links}`],
+    ["Countries / Central Banks", `${wm.graph_summary.countries} / ${wm.graph_summary.central_banks}`],
+    ["Currencies / Payment Rails", `${wm.graph_summary.currencies} / ${wm.graph_summary.payment_rails}`],
+    ["Active Market Alerts", wm.active_alerts.length],
+    ["Merged News Items", wm.news_count],
+  ].map(([k,v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("");
+}
+
+renderPricingTab();
+renderTradingTab(STATE.trading_state);
+renderRiskTab(STATE.risk_snapshot);
+renderWealthTab();
+renderFabricTab();
+</script>
+</body>
+</html>
