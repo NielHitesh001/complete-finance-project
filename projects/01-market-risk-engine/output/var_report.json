@@ -1,0 +1,69 @@
+{
+  "data_cleaning": {
+    "source": "yahoo",
+    "is_synthetic": false,
+    "assets": [
+      "AAPL",
+      "MSFT",
+      "JPM",
+      "GLD"
+    ],
+    "raw_rows": 746,
+    "cleaned_rows": 746,
+    "dropped_all_nan_rows": 0,
+    "duplicate_dates_removed": 0,
+    "non_positive_entries_nullified": 0,
+    "forward_filled_cells": 0,
+    "dropped_incomplete_rows": 0,
+    "start_date": "2024-01-02",
+    "end_date": "2026-12-21"
+  },
+  "var_result": {
+    "method": "historical",
+    "assets": [
+      "AAPL",
+      "MSFT",
+      "JPM",
+      "GLD"
+    ],
+    "units_held": {
+      "AAPL": 100.0,
+      "MSFT": 80.0,
+      "JPM": 120.0,
+      "GLD": 150.0
+    },
+    "latest_prices": {
+      "AAPL": 342.010009765625,
+      "MSFT": 458.760009765625,
+      "JPM": 305.92999267578125,
+      "GLD": 331.2900085449219
+    },
+    "position_values": {
+      "AAPL": 34201.0009765625,
+      "MSFT": 36700.80078125,
+      "JPM": 36711.59912109375,
+      "GLD": 49693.50128173828
+    },
+    "portfolio_value": 157306.90216064453,
+    "as_of_date": "2026-12-21",
+    "num_historical_returns": 745,
+    "num_scenarios": 745,
+    "confidence_levels": [
+      0.95,
+      0.99
+    ],
+    "var_1day_usd": {
+      "95%": 2282.5852361328125,
+      "99%": 4278.9096611526675
+    },
+    "var_1day_pct_of_portfolio": {
+      "95%": 1.451039467932435,
+      "99%": 2.7201029340613236
+    }
+  },
+  "artifacts": {
+    "cleaned_prices_csv": "/Volumes/Niel/Finance Models /complete-finance-project/projects/01-market-risk-engine/output/cleaned_prices.csv",
+    "loss_distribution_png": "/Volumes/Niel/Finance Models /complete-finance-project/projects/01-market-risk-engine/output/loss_distribution.png",
+    "var_report_json": "/Volumes/Niel/Finance Models /complete-finance-project/projects/01-market-risk-engine/output/var_report.json"
+  }
+}
