@@ -1,4 +1,4 @@
-numpy>=2.0
-pandas>=2.0
-scipy>=1.12
-pytest>=8.0
+numpy==2.3.5
+pandas==2.3.3
+scipy==1.16.3
+pytest==8.4.2

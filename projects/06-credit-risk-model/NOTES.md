@@ -53,3 +53,17 @@ from the training loans**, then frozen before scoring the holdout loans.
   overconfident wrong probabilities.
 - **Calibration:** comparing `Mean Predicted PD` against `Observed Default Rate`
   confirms the model isn't systematically over- or under-estimating risk.
+
+## 4. Holdout and rounding decisions
+
+The CLI requires disjoint, explicit train and test loan IDs. Missing or
+unexpected split labels are rejected. Fitting and standardization only
+see training rows. This synthetic dataset has no timestamps. For ordered
+source data, a caller must assign the later observations to the holdout.
+
+KS evaluates cumulative default and nondefault rates at distinct probability
+thresholds. Loans sharing a score enter the cumulative totals together.
+Expected loss is rounded half-even to cents in decimal arithmetic using
+unrounded fitted probabilities. Public score tables retain numeric columns.
+PD and statistical metrics use floating point. Validation metrics describe
+synthetic loans and do not establish suitability for credit decisions.

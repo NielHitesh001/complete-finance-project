@@ -9,13 +9,15 @@ default score and expected loss (EL = PD * LGD * Exposure), and exports
 from __future__ import annotations
 
 import argparse
+import csv
+import logging
 from pathlib import Path
 
 import pandas as pd
 
-try:
-    from src.credit_model import CreditRiskLogisticModel, evaluate_predictions
-except ModuleNotFoundError:
+if __package__:
+    from .credit_model import CreditRiskLogisticModel, evaluate_predictions
+else:
     from credit_model import CreditRiskLogisticModel, evaluate_predictions
 
 
@@ -43,17 +45,28 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args) -> None:
     input_path = Path(args.input)
-    df = pd.read_csv(input_path)
-
-    if "split" in df.columns:
-        train_df = df.loc[df["split"] == "train"].copy()
-        test_df = df.loc[df["split"] == "test"].copy()
-    else:
-        train_df = df.copy()
-        test_df = df.copy()
+    with input_path.open(encoding="utf-8-sig", newline="") as handle:
+        columns = next(csv.reader(handle), [])
+    if len(columns) != len(set(columns)) or not {"split", "loan_id", "default", "lgd"} <= set(
+        columns
+    ):
+        raise ValueError("CSV needs unique columns including split, loan_id, default and lgd.")
+    df = pd.read_csv(input_path, dtype={"loan_id": "string"})
+    bad = ~df["split"].isin(["train", "test"]) | df["loan_id"].duplicated(keep=False)
+    if bad.any():
+        raise ValueError(f"Invalid split or duplicate loan ID at CSV row {bad[bad].index[0]+2}.")
+    train_df = df.loc[df["split"] == "train"].copy()
+    test_df = df.loc[df["split"] == "test"].copy()
+    if train_df.empty or test_df.empty:
+        raise ValueError("Both train and holdout test rows are required.")
+    logging.info(
+        "Fitting %d synthetic loans and scoring %d holdout loans, L2=%s",
+        len(train_df),
+        len(test_df),
+        args.l2,
+    )
 
     model = CreditRiskLogisticModel(l2_penalty=args.l2)
     model.fit(train_df, target_col="default")
@@ -67,9 +80,7 @@ def main() -> None:
     scores_path = output_dir / "loan_risk_scores.csv"
     scored_df.to_csv(scores_path, index=False)
 
-    print("=" * 72)
-    print("NOTICE: 100% SYNTHETIC BORROWER DATA — NOT REAL PERSONAL CREDIT RECORDS")
-    print("=" * 72)
+    logging.warning("Synthetic borrower data only")
     print("Project 6 — Credit Risk Model (Logistic Regression PD & Expected Loss)")
     print("-" * 72)
     print(f"Input file       : {input_path.resolve()}")
@@ -119,6 +130,18 @@ def main() -> None:
         )
     print()
     print(f"Saved per-loan risk scores : {scores_path.resolve()}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting credit model for %s", args.input)
+    try:
+        _run(args)
+    except (ValueError, OSError, RuntimeError, csv.Error) as exc:
+        logging.error("Credit scoring failed: %s", exc)
+        raise SystemExit(1) from None
+    logging.info("Credit scoring complete")
 
 
 if __name__ == "__main__":

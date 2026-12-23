@@ -162,3 +162,78 @@ def test_validation_errors_and_synthetic_generator_determinism() -> None:
 
     with pytest.raises(ValueError, match="lgd_values"):
         compute_expected_loss(0.1, 1.2, 10_000.0)
+
+
+def test_ties_are_single_ks_thresholds():
+    assert compute_ks_statistic([0, 0, 1, 1], [0.5] * 4) == 0
+    # At the lower threshold one out of two positives and two out of two
+    # negatives have accumulated, making the gap 0.5.
+    assert compute_ks_statistic([0, 0, 1, 1], [0.2, 0.2, 0.2, 0.9]) == 0.5
+
+
+def test_rank_brier_and_expected_loss_hand_values():
+    # One win and one tie out of two positive/negative pairs.
+    assert compute_roc_auc([0, 0, 1], [0.2, 0.7, 0.7]) == 0.75
+    assert compute_brier_score([0, 1], [0.25, 0.5]) == 0.15625
+    assert compute_expected_loss(0.25, 0.4, 120) == pytest.approx(12)
+
+
+def test_invalid_labels_shapes_and_probabilities():
+    for metric in (
+        compute_roc_auc,
+        compute_ks_statistic,
+        compute_brier_score,
+        evaluate_predictions,
+    ):
+        for labels, probs in [
+            ([0, 0.5], [0.2, 0.7]),
+            ([0, 1], [0.2]),
+            ([0, 1], [0.2, 1.01]),
+            ([], []),
+        ]:
+            with pytest.raises(ValueError):
+                metric(labels, probs)
+    with pytest.raises(ValueError):
+        compute_expected_loss([0.2, 0.5], [[0.5], [0.5]], 100)
+
+
+def test_constant_features_fit_intercept_and_score_cents():
+    rows = pd.DataFrame(
+        {
+            "loan_id": ["1", "2", "3", "4"],
+            "annual_income": [1000] * 4,
+            "existing_debt": [0] * 4,
+            "credit_history_score": [700] * 4,
+            "loan_size": [100.05] * 4,
+            "lgd": [0.4] * 4,
+            "default": [0, 0, 0, 1],
+        }
+    )
+    model = CreditRiskLogisticModel().fit(rows)
+    np.testing.assert_allclose(model.predict_pd(rows), 0.25, atol=1e-12)
+    # 25% x 40% x $100.05 = $10.005, rounded half-even to $10.
+    assert model.score_loans(rows)["expected_loss"].tolist() == [10.0] * 4
+
+
+def test_cli_rejects_missing_split_and_cross_split_duplicate(tmp_path):
+    from subprocess import run
+
+    train, holdout = _load_dataset()
+    combined = pd.concat([train, holdout], ignore_index=True)
+    path = tmp_path / "loans.csv"
+    command = [
+        sys.executable,
+        str(SRC_DIR / "run.py"),
+        "--input",
+        str(path),
+        "--output-dir",
+        str(tmp_path),
+    ]
+    combined.drop(columns="split").to_csv(path, index=False)
+    result = run(command, capture_output=True, text=True)
+    assert result.returncode == 1 and "split" in result.stderr
+    combined.loc[len(train), "loan_id"] = combined.loc[0, "loan_id"]
+    combined.to_csv(path, index=False)
+    result = run(command, capture_output=True, text=True)
+    assert result.returncode == 1 and "duplicate loan ID" in result.stderr
+    assert not (tmp_path / "loan_risk_scores.csv").exists()

@@ -13,6 +13,7 @@ Implements:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Context, Decimal, ROUND_HALF_EVEN, localcontext
 from typing import Sequence
 
 import numpy as np
@@ -53,6 +54,24 @@ class ValidationMetrics:
     log_loss: float
 
 
+def _numeric(values, name):
+    raw = np.asarray(values)
+    if raw.dtype.kind not in "iuf" or not raw.size:
+        raise ValueError(f"{name} must contain real numeric values.")
+    return raw.astype(np.float64)
+
+
+def _labels_and_probs(y_true, y_prob):
+    y, p = _numeric(y_true, "y_true"), _numeric(y_prob, "y_prob")
+    if y.ndim != 1 or y.shape != p.shape:
+        raise ValueError("Labels and probabilities must be equally sized vectors.")
+    if not np.isin(y, [0, 1]).all():
+        raise ValueError("Labels must be binary.")
+    if not np.isfinite(p).all() or ((p < 0) | (p > 1)).any():
+        raise ValueError("Probabilities must be finite and in [0, 1].")
+    return y, p
+
+
 def _validate_borrower_dataframe(df: pd.DataFrame) -> None:
     if not isinstance(df, pd.DataFrame) or df.empty:
         raise ValueError("Input borrower DataFrame must be non-empty.")
@@ -60,19 +79,26 @@ def _validate_borrower_dataframe(df: pd.DataFrame) -> None:
     if missing:
         raise ValueError(f"Missing required borrower column(s): {missing}.")
 
-    income = df["annual_income"].to_numpy(dtype=np.float64)
-    debt = df["existing_debt"].to_numpy(dtype=np.float64)
-    score = df["credit_history_score"].to_numpy(dtype=np.float64)
-    loan = df["loan_size"].to_numpy(dtype=np.float64)
-
-    if not np.isfinite(income).all() or (income <= 0.0).any():
-        raise ValueError("annual_income must be finite and strictly positive.")
-    if not np.isfinite(debt).all() or (debt < 0.0).any():
-        raise ValueError("existing_debt must be finite and non-negative.")
-    if not np.isfinite(score).all() or ((score < 300.0) | (score > 850.0)).any():
-        raise ValueError("credit_history_score must lie within [300, 850].")
-    if not np.isfinite(loan).all() or (loan <= 0.0).any():
-        raise ValueError("loan_size must be finite and strictly positive.")
+    if not df.columns.is_unique:
+        raise ValueError("Duplicate borrower columns.")
+    ids = df["loan_id"]
+    valid_ids = ids.map(
+        lambda value: isinstance(value, str) and bool(value.strip()) and value == value.strip()
+    )
+    bad = ~valid_ids | ids.duplicated(keep=False)
+    if bad.any():
+        raise ValueError(f"Invalid or duplicate loan_id at row {df.index[np.flatnonzero(bad)[0]]}.")
+    for field in REQUIRED_BORROWER_COLUMNS[1:]:
+        values = _numeric(df[field], field)
+        invalid = ~np.isfinite(values) | (values > 1e100)
+        if field in ("annual_income", "loan_size"):
+            invalid |= values <= 0
+        elif field == "existing_debt":
+            invalid |= values < 0
+        else:
+            invalid |= (values < 300) | (values > 850) | (values != np.floor(values))
+        if invalid.any():
+            raise ValueError(f"Invalid {field} at row {df.index[np.flatnonzero(invalid)[0]]}.")
 
 
 def _extract_features(df: pd.DataFrame) -> np.ndarray:
@@ -81,8 +107,16 @@ def _extract_features(df: pd.DataFrame) -> np.ndarray:
     debt = df["existing_debt"].to_numpy(dtype=np.float64)
     score = df["credit_history_score"].to_numpy(dtype=np.float64)
     loan = df["loan_size"].to_numpy(dtype=np.float64)
-    dti = debt / income
-    lti = loan / income
+    with np.errstate(over="ignore", divide="ignore"):
+        dti = debt / income
+        lti = loan / income
+    if (
+        not np.isfinite(dti).all()
+        or not np.isfinite(lti).all()
+        or (dti > 1e100).any()
+        or (lti > 1e100).any()
+    ):
+        raise ValueError("Borrower debt or loan ratio exceeds supported numeric range.")
     return np.column_stack([income, debt, score, loan, dti, lti])
 
 
@@ -96,6 +130,8 @@ def generate_synthetic_loans(
     These records are entirely fabricated for learning and testing — no real
     borrower or personal credit data is ever used.
     """
+    if any(type(v) is not int for v in (n_train, n_test, seed)) or seed < 0:
+        raise ValueError("Sample counts and nonnegative seed must be integers.")
     if n_train < 20 or n_test < 10:
         raise ValueError("n_train must be >= 20 and n_test must be >= 10.")
 
@@ -105,8 +141,12 @@ def generate_synthetic_loans(
     income = np.round(np.clip(rng.lognormal(np.log(78_000.0), 0.45, total), 28_000.0, 300_000.0), 2)
     dti_raw = rng.beta(2.0, 4.5, total) * 0.95
     debt = np.round(income * dti_raw, 2)
-    history = np.round(np.clip(rng.normal(680.0, 65.0, total) - 55.0 * dti_raw, 450.0, 840.0)).astype(int)
-    loan_size = np.round(np.clip(rng.lognormal(np.log(24_000.0), 0.55, total), 3_000.0, 120_000.0), 2)
+    history = np.round(
+        np.clip(rng.normal(680.0, 65.0, total) - 55.0 * dti_raw, 450.0, 840.0)
+    ).astype(int)
+    loan_size = np.round(
+        np.clip(rng.lognormal(np.log(24_000.0), 0.55, total), 3_000.0, 120_000.0), 2
+    )
     lgd = rng.choice([0.40, 0.55, 0.70], size=total, p=[0.35, 0.40, 0.25])
 
     dti = debt / income
@@ -145,13 +185,11 @@ def compute_expected_loss(
 ) -> np.ndarray | float:
     """Compute Expected Loss = PD * LGD * Exposure with input range validation."""
     scalar_input = (
-        np.ndim(pd_values) == 0
-        and np.ndim(lgd_values) == 0
-        and np.ndim(exposure_values) == 0
+        np.ndim(pd_values) == 0 and np.ndim(lgd_values) == 0 and np.ndim(exposure_values) == 0
     )
-    p = np.asarray(pd_values, dtype=np.float64)
-    lgd = np.asarray(lgd_values, dtype=np.float64)
-    ead = np.asarray(exposure_values, dtype=np.float64)
+    p = _numeric(pd_values, "pd_values")
+    lgd = _numeric(lgd_values, "lgd_values")
+    ead = _numeric(exposure_values, "exposure_values")
 
     if not np.isfinite(p).all() or ((p < 0.0) | (p > 1.0)).any():
         raise ValueError("pd_values must be finite and lie within [0, 1].")
@@ -160,14 +198,16 @@ def compute_expected_loss(
     if not np.isfinite(ead).all() or (ead <= 0.0).any():
         raise ValueError("exposure_values must be finite and strictly positive.")
 
+    shapes = {v.shape for v in (p, lgd, ead) if v.ndim}
+    if any(v.ndim > 1 for v in (p, lgd, ead)) or len(shapes) > 1:
+        raise ValueError("Expected equal-length exposure, PD and LGD vectors or scalar inputs.")
     el = p * lgd * ead
     return float(el) if scalar_input else el
 
 
 def compute_roc_auc(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     """Exact rank-based ROC-AUC (Mann-Whitney U statistic with average tie ranks)."""
-    y = np.asarray(y_true, dtype=np.int64)
-    p = np.asarray(y_prob, dtype=np.float64)
+    y, p = _labels_and_probs(y_true, y_prob)
     n_pos = int(np.sum(y == 1))
     n_neg = int(np.sum(y == 0))
     if n_pos == 0 or n_neg == 0:
@@ -179,8 +219,7 @@ def compute_roc_auc(y_true: np.ndarray, y_prob: np.ndarray) -> float:
 
 def compute_ks_statistic(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     """Kolmogorov-Smirnov separation between default and non-default score CDFs."""
-    y = np.asarray(y_true, dtype=np.int64)
-    p = np.asarray(y_prob, dtype=np.float64)
+    y, p = _labels_and_probs(y_true, y_prob)
     n_pos = int(np.sum(y == 1))
     n_neg = int(np.sum(y == 0))
     if n_pos == 0 or n_neg == 0:
@@ -189,13 +228,14 @@ def compute_ks_statistic(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     y_sorted = y[order]
     cdf_pos = np.cumsum(y_sorted == 1) / float(n_pos)
     cdf_neg = np.cumsum(y_sorted == 0) / float(n_neg)
-    return float(np.max(np.abs(cdf_pos - cdf_neg)))
+    p_sorted = p[order]
+    threshold_ends = np.r_[p_sorted[1:] != p_sorted[:-1], True]
+    return float(np.max(np.abs(cdf_pos[threshold_ends] - cdf_neg[threshold_ends])))
 
 
 def compute_brier_score(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     """Mean squared error between predicted default probabilities and outcomes."""
-    y = np.asarray(y_true, dtype=np.float64)
-    p = np.asarray(y_prob, dtype=np.float64)
+    y, p = _labels_and_probs(y_true, y_prob)
     return float(np.mean((p - y) ** 2))
 
 
@@ -204,13 +244,7 @@ def evaluate_predictions(
     y_prob: Sequence[float] | np.ndarray,
 ) -> ValidationMetrics:
     """Compute ROC-AUC, KS statistic, Brier score, log-loss, and calibration summary."""
-    y = np.asarray(y_true, dtype=np.float64)
-    p = np.asarray(y_prob, dtype=np.float64)
-    if y.shape != p.shape or y.ndim != 1 or y.size == 0:
-        raise ValueError("y_true and y_prob must be non-empty 1-D arrays of equal length.")
-    if not set(np.unique(y)).issubset({0.0, 1.0}):
-        raise ValueError("y_true must contain only binary labels {0, 1}.")
-
+    y, p = _labels_and_probs(y_true, y_prob)
     eps = 1e-15
     p_clip = np.clip(p, eps, 1.0 - eps)
     log_loss = float(-np.mean(y * np.log(p_clip) + (1.0 - y) * np.log(1.0 - p_clip)))
@@ -230,7 +264,12 @@ class CreditRiskLogisticModel:
     """L2-regularized logistic regression for borrower Probability of Default."""
 
     def __init__(self, l2_penalty: float = 1e-2) -> None:
-        if isinstance(l2_penalty, bool) or not np.isfinite(l2_penalty) or l2_penalty < 0.0:
+        if (
+            type(l2_penalty) not in (float, int)
+            or l2_penalty > 1e100
+            or not np.isfinite(l2_penalty)
+            or l2_penalty < 0.0
+        ):
             raise ValueError(f"l2_penalty must be finite and >= 0; got {l2_penalty!r}.")
         self.l2_penalty = float(l2_penalty)
         self.feature_names_: tuple[str, ...] = FEATURE_NAMES
@@ -250,10 +289,11 @@ class CreditRiskLogisticModel:
         target_col: str = "default",
     ) -> CreditRiskLogisticModel:
         """Fit standardized L2 logistic regression with an unpenalized intercept."""
-        if target_col not in df.columns:
+        _validate_borrower_dataframe(df)
+        if not isinstance(target_col, str) or target_col not in df.columns:
             raise ValueError(f"Target column {target_col!r} not found in training data.")
         x_raw = _extract_features(df)
-        y = df[target_col].to_numpy(dtype=np.float64)
+        y = _numeric(df[target_col], target_col)
         unique_labels = set(np.unique(y))
         if not unique_labels.issubset({0.0, 1.0}):
             raise ValueError(f"Target column {target_col!r} must contain only 0 and 1.")
@@ -311,16 +351,24 @@ class CreditRiskLogisticModel:
         x_raw = _extract_features(df)
         x_scaled = self._standardize_transform(x_raw)
         logits = x_scaled @ self.weights_ + self.intercept_
+        if not np.isfinite(logits).all():
+            raise ValueError("Model logits exceed numeric range.")
         return expit(logits)
 
     def score_loans(self, df: pd.DataFrame) -> pd.DataFrame:
         """Produce per-loan default score (0-100), PD, and Expected Loss table."""
+        _validate_borrower_dataframe(df)
         if "lgd" not in df.columns:
             raise ValueError("Input DataFrame must include 'lgd' column to compute expected loss.")
         pd_vals = self.predict_pd(df)
-        lgd_vals = df["lgd"].to_numpy(dtype=np.float64)
+        lgd_vals = _numeric(df["lgd"], "lgd")
         exposure = df["loan_size"].to_numpy(dtype=np.float64)
-        expected_loss = compute_expected_loss(pd_vals, lgd_vals, exposure)
+        compute_expected_loss(pd_vals, lgd_vals, exposure)
+        with localcontext(Context(prec=150, rounding=ROUND_HALF_EVEN)):
+            expected_loss = [
+                (Decimal(str(p)) * Decimal(str(lgd)) * Decimal(str(ead))).quantize(Decimal(".01"))
+                for p, lgd, ead in zip(pd_vals, lgd_vals, exposure)
+            ]
 
         out = pd.DataFrame(
             {
@@ -333,9 +381,10 @@ class CreditRiskLogisticModel:
                 "default_score": np.round(pd_vals * 100.0, 2),
                 "loss_given_default": lgd_vals,
                 "exposure": exposure,
-                "expected_loss": np.round(expected_loss, 2),
+                "expected_loss": [float(value) for value in expected_loss],
             }
         )
         if "default" in df.columns:
-            out["actual_default"] = df["default"].to_numpy(dtype=int)
+            labels, _ = _labels_and_probs(df["default"], pd_vals)
+            out["actual_default"] = labels.astype(int)
         return out
