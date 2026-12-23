@@ -15,7 +15,7 @@ Your money is split across **94.8% stocks**, **0.0% bonds**, and **5.2% gold** �
 - **International Stocks:** 34.8%
 - **Gold:** 5.2%
 
-In a typical year, this mix targets roughly **9.1% average annual return** with around **14.4% annual ups and downs**. On an illustrative $100,000 investment, most years might land roughly between **$94,705 (-5.3%)** and **$123,495 (+23.5%)**, though sharper swings can happen during unusual markets.
+The synthetic assumptions imply roughly **9.1% average annual return** with around **14.4% annual ups and downs**. On an illustrative $100,000 investment, a one-volatility illustration spans **$94,705 (-5.3%)** and **$123,495 (+23.5%)**, though actual results can fall outside this illustration.
 
 ## CLI-002 — Rohan (Balanced)
 
@@ -28,7 +28,7 @@ Your money is split across **46.3% stocks**, **41.7% bonds**, and **12.0% gold**
 - **US Treasury Bonds:** 11.7%
 - **Gold:** 12.0%
 
-In a typical year, this mix targets roughly **7.1% average annual return** with around **8.2% annual ups and downs**. On an illustrative $100,000 investment, most years might land roughly between **$98,898 (-1.1%)** and **$115,333 (+15.3%)**, though sharper swings can happen during unusual markets.
+The synthetic assumptions imply roughly **7.1% average annual return** with around **8.2% annual ups and downs**. On an illustrative $100,000 investment, a one-volatility illustration spans **$98,898 (-1.1%)** and **$115,333 (+15.3%)**, though actual results can fall outside this illustration.
 
 ## CLI-003 — Elena (Conservative)
 
@@ -45,7 +45,7 @@ Your money is split across **12.3% stocks**, **83.2% bonds**, and **4.6% gold** 
 - **US Treasury Bonds:** 68.2%
 - **Gold:** 4.6%
 
-In a typical year, this mix targets roughly **4.9% average annual return** with around **4.6% annual ups and downs**. On an illustrative $100,000 investment, most years might land roughly between **$100,356 (+0.4%)** and **$109,528 (+9.5%)**, though sharper swings can happen during unusual markets.
+The synthetic assumptions imply roughly **4.9% average annual return** with around **4.6% annual ups and downs**. On an illustrative $100,000 investment, a one-volatility illustration spans **$100,356 (+0.4%)** and **$109,528 (+9.5%)**, though actual results can fall outside this illustration.
 
 ## CLI-004 — David (Conservative)
 
@@ -61,4 +61,4 @@ Your money is split across **13.6% stocks**, **81.2% bonds**, and **5.2% gold** 
 - **US Treasury Bonds:** 66.2%
 - **Gold:** 5.2%
 
-In a typical year, this mix targets roughly **5.0% average annual return** with around **4.6% annual ups and downs**. On an illustrative $100,000 investment, most years might land roughly between **$100,416 (+0.4%)** and **$109,645 (+9.6%)**, though sharper swings can happen during unusual markets.
+The synthetic assumptions imply roughly **5.0% average annual return** with around **4.6% annual ups and downs**. On an illustrative $100,000 investment, a one-volatility illustration spans **$100,416 (+0.4%)** and **$109,645 (+9.6%)**, though actual results can fall outside this illustration.

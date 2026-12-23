@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import logging
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -73,7 +74,9 @@ def _build_summaries_markdown(recs: Sequence[ClientRecommendation]) -> str:
         "",
     ]
     for r in recs:
-        parts.append(f"## {r.profile.client_id} — {r.profile.name} ({r.policy.tier.replace('_', ' ').title()})")
+        parts.append(
+            f"## {r.profile.client_id} — {r.profile.name} ({r.policy.tier.replace('_', ' ').title()})"
+        )
         parts.append("")
         parts.append(r.plain_language_summary)
         parts.append("")
@@ -103,24 +106,32 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args) -> None:
     clients_path = Path(args.clients)
     payload = json.loads(clients_path.read_text(encoding="utf-8"))
-    data_type = str(payload.get("data_type", "UNKNOWN"))
+    if (
+        not isinstance(payload, dict)
+        or payload.get("data_type") != "SYNTHETIC_SAMPLE"
+        or not isinstance(payload.get("clients"), list)
+        or not payload["clients"]
+    ):
+        raise ValueError("Expected a nonempty list of labeled synthetic clients.")
     cma = load_capital_market_assumptions(args.cma)
 
     recs: list[ClientRecommendation] = []
-    for raw in payload["clients"]:
-        profile = ClientProfile(
-            client_id=raw["client_id"],
-            name=raw["name"],
-            age=int(raw["age"]),
-            goal=raw["goal"],
-            time_horizon_years=float(raw["time_horizon_years"]),
-            risk_score=float(raw["risk_score"]),
-        )
-        recs.append(recommend_portfolio(profile, cma=cma))
+    seen = set()
+    logging.info("Recommending portfolios for %d synthetic profiles", len(payload["clients"]))
+    for index, raw in enumerate(payload["clients"], 1):
+        try:
+            profile = ClientProfile(**raw)
+            recommendation = recommend_portfolio(profile, cma=cma)
+            identifier = recommendation.profile.client_id
+            if identifier in seen:
+                raise ValueError(f"Duplicate client ID {identifier!r}.")
+            seen.add(identifier)
+            recs.append(recommendation)
+        except (ValueError, TypeError, RuntimeError) as exc:
+            raise ValueError(f"Client row {index}: {exc}") from exc
 
     out_dir = Path(args.output_dir)
     csv_path = out_dir / "suggested_portfolios.csv"
@@ -132,11 +143,7 @@ def main() -> None:
     md_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.write_text(md_content, encoding="utf-8")
 
-    if "SYNTHETIC" in data_type.upper():
-        print("=" * 76)
-        print("NOTICE: 100% SYNTHETIC CLIENT PROFILES & MARKET ASSUMPTIONS")
-        print("=" * 76)
-
+    logging.warning("Synthetic client profiles and market assumptions")
     print("Project 12 — Robo-Advisor for Wealth Clients (Reusing Project 5 Optimizer)")
     print("-" * 76)
     print(f"Clients input : {clients_path.resolve()} ({len(recs)} clients)")
@@ -150,6 +157,18 @@ def main() -> None:
         print()
     print(f"Saved suggested portfolios CSV : {csv_path.resolve()}")
     print(f"Saved client summaries MD      : {md_path.resolve()}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting portfolio recommendations for %s", args.clients)
+    try:
+        _run(args)
+    except (OSError, ValueError, RuntimeError, ImportError, ArithmeticError, csv.Error) as exc:
+        logging.error("Recommendation failed: %s", exc)
+        raise SystemExit(1) from None
+    logging.info("Recommendations complete")
 
 
 if __name__ == "__main__":

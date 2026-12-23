@@ -52,7 +52,11 @@ def test_equity_return_and_vol_increase_with_risk_score() -> None:
     high = recommend_portfolio(ClientProfile("H", "High", 40, "retirement", 20.0, 9.5), cma=cma)
 
     assert low.equity_weight < mid.equity_weight < high.equity_weight
-    assert low.allocation.expected_return < mid.allocation.expected_return < high.allocation.expected_return
+    assert (
+        low.allocation.expected_return
+        < mid.allocation.expected_return
+        < high.allocation.expected_return
+    )
     assert low.allocation.volatility < mid.allocation.volatility < high.allocation.volatility
 
 
@@ -95,3 +99,61 @@ def test_sample_clients_end_to_end() -> None:
         "CLI-003": "CONSERVATIVE",
         "CLI-004": "CONSERVATIVE",
     }
+
+
+def test_preservation_ceiling_overrides_capacity_bonuses():
+    profile = ClientProfile("P", "Test", 30, "capital_preservation", 20, 9)
+    policy = map_profile_to_asset_mix(profile)
+    assert policy.effective_risk_score == 2.5
+    assert policy.tier == "CONSERVATIVE"
+    assert sum(policy.asset_bounds[a][1] for a in ("US_EQUITY", "INTL_EQUITY")) == 0.25
+
+
+def test_policy_thresholds_and_frontier_fraction():
+    # Age 42 and a 10-year retirement horizon apply no adjustments.
+    for score, tier in [
+        (3, "MODERATELY_CONSERVATIVE"),
+        (4.8, "BALANCED"),
+        (6.6, "GROWTH"),
+        (8.3, "AGGRESSIVE_GROWTH"),
+    ]:
+        policy = map_profile_to_asset_mix(ClientProfile("P", "Test", 42, "retirement", 10, score))
+        assert policy.tier == tier
+        assert policy.frontier_position == pytest.approx((score - 1) / 9)
+    older = map_profile_to_asset_mix(ClientProfile("O", "Test", 68, "income", 12, 4))
+    assert older.effective_risk_score == 1.75
+
+
+def test_flat_capital_market_returns_and_policy_constraints():
+    cma = load_capital_market_assumptions()
+    cma["expected_returns"] = [0.05] * 5
+    rec = recommend_portfolio(ClientProfile("P", "Test", 42, "retirement", 10, 6), cma)
+    assert rec.allocation.expected_return == pytest.approx(0.05)
+    assert rec.equity_weight + rec.fixed_income_weight + rec.gold_weight == pytest.approx(1)
+    assert "illustration" in rec.plain_language_summary
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"client_id": None},
+        {"name": 1},
+        {"time_horizon_years": "4"},
+        {"risk_score": float("nan")},
+        {"time_horizon_years": 10**400},
+    ],
+)
+def test_profile_does_not_coerce_invalid_fields(fields):
+    from dataclasses import replace
+
+    with pytest.raises(ValueError):
+        map_profile_to_asset_mix(
+            replace(ClientProfile("P", "Test", 42, "retirement", 10, 6), **fields)
+        )
+
+
+def test_bad_market_universe_reports_missing_asset():
+    cma = load_capital_market_assumptions()
+    cma["assets"][0] = "WRONG"
+    with pytest.raises(ValueError, match="asset universe"):
+        recommend_portfolio(ClientProfile("P", "Test", 42, "retirement", 10, 6), cma)

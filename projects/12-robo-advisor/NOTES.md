@@ -36,3 +36,16 @@ Clients rarely think in "annualized standard deviation." Our summary turns
 `expected_return ± volatility` into a concrete **1-year illustrative range on
 `\$100,000`** using everyday names (`US Stocks`, `US Treasury Bonds`, `Gold`)
 and explains transparently *why* any age or horizon adjustment was applied.
+
+## 4. Suitability, inputs and interpretation
+
+Capital preservation and horizons of 2.5 years or less take precedence over
+growth bonuses. The policy score is a deterministic heuristic. It requires
+numeric age, horizon and risk inputs, and the optimizer requires all five
+policy assets. The weights use synthetic expected returns and covariance
+as supplied. There is no time-series fit or sampling in the recommendation.
+
+The one-year dollar illustration applies expected return plus or minus one
+annual volatility to $100,000. This arithmetic illustration assigns no
+probability to future outcomes. Allocation percentages are displayed
+rounded. Optimization and suitability checks use unrounded weights.

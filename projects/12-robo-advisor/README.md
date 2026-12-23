@@ -25,7 +25,7 @@ to construct the optimal portfolio and generate a plain-language client summary.
 - **Data source:** **100% SYNTHETIC SAMPLE DATA** — for demonstration and
   learning only, not personalized financial advice.
 
-## Outputs
+## Output
 
 Running `python src/run.py` writes:
 

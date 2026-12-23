@@ -15,6 +15,7 @@ import math
 from pathlib import Path
 import sys
 from types import ModuleType
+from threading import Lock
 from typing import Any, Mapping
 
 
@@ -87,6 +88,7 @@ TIER_BOUNDS: dict[str, dict[str, tuple[float, float]]] = {
 _PROJECT05_DIR = Path(__file__).resolve().parents[2] / "05-portfolio-optimization"
 _P5_MODULE_NAME = "project05_optimizer"
 _CACHED_P5_MODULE: ModuleType | None = None
+_P5_IMPORT_LOCK = Lock()
 
 
 def load_project05_optimizer() -> ModuleType:
@@ -95,15 +97,18 @@ def load_project05_optimizer() -> ModuleType:
     Registers the module inside ``sys.modules`` before executing it so Python's
     ``@dataclass`` decorator can resolve postponed string annotations safely.
     """
+    with _P5_IMPORT_LOCK:
+        return _import_optimizer()
+
+
+def _import_optimizer() -> ModuleType:
     global _CACHED_P5_MODULE
     if _CACHED_P5_MODULE is not None:
         return _CACHED_P5_MODULE
 
     optimizer_path = _PROJECT05_DIR / "src" / "optimizer.py"
     if not optimizer_path.exists():
-        raise FileNotFoundError(
-            f"Project 5 optimizer not found at expected path: {optimizer_path}"
-        )
+        raise FileNotFoundError(f"Project 5 optimizer not found at expected path: {optimizer_path}")
 
     spec = importlib.util.spec_from_file_location(_P5_MODULE_NAME, optimizer_path)
     if spec is None or spec.loader is None:
@@ -111,17 +116,31 @@ def load_project05_optimizer() -> ModuleType:
 
     module = importlib.util.module_from_spec(spec)
     sys.modules[_P5_MODULE_NAME] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except (ImportError, OSError, RuntimeError, ValueError):
+        sys.modules.pop(_P5_MODULE_NAME, None)
+        raise
     _CACHED_P5_MODULE = module
     return module
 
 
 def load_capital_market_assumptions(cma_path: str | Path | None = None) -> dict[str, Any]:
     """Load Project 5's synthetic capital market assumptions JSON."""
-    path = Path(cma_path) if cma_path is not None else (_PROJECT05_DIR / "data" / "sample_returns_cov.json")
+    if cma_path is not None and (
+        not isinstance(cma_path, (str, Path)) or not str(cma_path).strip()
+    ):
+        raise ValueError("Expected a nonempty assumptions path.")
+    path = (
+        Path(cma_path)
+        if cma_path is not None
+        else (_PROJECT05_DIR / "data" / "sample_returns_cov.json")
+    )
     if not path.exists():
         raise FileNotFoundError(f"Capital market assumptions JSON not found: {path}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    _validate_market_universe(data)
+    return data
 
 
 @dataclass(frozen=True)
@@ -181,22 +200,51 @@ class ClientRecommendation:
         return row
 
 
+def _validate_market_universe(data):
+    if not isinstance(data, Mapping):
+        raise ValueError("Expected a capital market assumptions object.")
+    if data.get("data_type", "SYNTHETIC_SAMPLE") != "SYNTHETIC_SAMPLE":
+        raise ValueError("Only synthetic capital market assumptions are supported.")
+    assets = data.get("assets")
+    if (
+        not isinstance(assets, (list, tuple))
+        or any(not isinstance(a, str) for a in assets)
+        or len(assets) != len(ASSET_LABELS)
+        or set(assets) != set(ASSET_LABELS)
+    ):
+        raise ValueError("Capital market asset universe must match the five policy assets.")
+    if "expected_returns" not in data or "covariance_matrix" not in data:
+        raise ValueError("Expected returns and covariance_matrix are required.")
+
+
 def validate_client_profile(profile: ClientProfile) -> ClientProfile:
     """Validate client profile inputs, rejecting booleans and out-of-range values."""
-    cid = str(profile.client_id).strip()
-    name = str(profile.name).strip()
+    if not isinstance(profile, ClientProfile):
+        raise ValueError("Expected ClientProfile.")
+    if not all(
+        isinstance(value, str) and len(value.splitlines()) == 1
+        for value in (profile.client_id, profile.name, profile.goal)
+    ):
+        raise ValueError("client_id, name and goal must be single-line text.")
+    cid = profile.client_id.strip()
+    name = profile.name.strip()
     if not cid or not name:
         raise ValueError("client_id and name must be non-empty strings.")
-    if isinstance(profile.age, bool) or not isinstance(profile.age, int) or not (18 <= profile.age <= 100):
+    if (
+        isinstance(profile.age, bool)
+        or not isinstance(profile.age, int)
+        or not (18 <= profile.age <= 100)
+    ):
         raise ValueError(f"age must be an integer between 18 and 100; got {profile.age!r}.")
 
-    goal = str(profile.goal).strip().lower()
+    goal = profile.goal.strip().lower()
     if goal not in SUPPORTED_GOALS:
-        raise ValueError(
-            f"Unsupported goal {profile.goal!r}. Allowed: {sorted(SUPPORTED_GOALS)}."
-        )
+        raise ValueError(f"Unsupported goal {profile.goal!r}. Allowed: {sorted(SUPPORTED_GOALS)}.")
 
-    if isinstance(profile.time_horizon_years, bool):
+    if (
+        type(profile.time_horizon_years) not in (int, float)
+        or not 0 < profile.time_horizon_years <= 80
+    ):
         raise ValueError(f"time_horizon_years must be numeric; got {profile.time_horizon_years!r}.")
     horizon = float(profile.time_horizon_years)
     if not math.isfinite(horizon) or not (0.0 < horizon <= 80.0):
@@ -204,7 +252,7 @@ def validate_client_profile(profile: ClientProfile) -> ClientProfile:
             f"time_horizon_years must lie in (0, 80]; got {profile.time_horizon_years!r}."
         )
 
-    if isinstance(profile.risk_score, bool):
+    if type(profile.risk_score) not in (int, float) or not 1 <= profile.risk_score <= 10:
         raise ValueError(f"risk_score must be numeric; got {profile.risk_score!r}.")
     risk = float(profile.risk_score)
     if not math.isfinite(risk) or not (1.0 <= risk <= 10.0):
@@ -226,7 +274,8 @@ def map_profile_to_asset_mix(profile: ClientProfile) -> AssetMixPolicy:
     score = p.risk_score
     notes: list[str] = []
 
-    if p.time_horizon_years <= 2.5 or p.goal == "capital_preservation":
+    capped = p.time_horizon_years <= 2.5 or p.goal == "capital_preservation"
+    if capped:
         if score > 2.5:
             notes.append(
                 f"Short time horizon ({p.time_horizon_years:g} yrs) / capital preservation goal "
@@ -234,7 +283,7 @@ def map_profile_to_asset_mix(profile: ClientProfile) -> AssetMixPolicy:
             )
             score = 2.5
     elif p.time_horizon_years <= 5.0:
-        adjusted = min(score - 1.5, 5.2)
+        adjusted = max(1.0, min(score - 1.5, 5.2))
         if adjusted < score:
             notes.append(
                 f"Medium-short horizon ({p.time_horizon_years:g} yrs) reduced risk score "
@@ -253,14 +302,14 @@ def map_profile_to_asset_mix(profile: ClientProfile) -> AssetMixPolicy:
     elif p.age >= 55:
         notes.append(f"Age {p.age} shifts modestly toward income and stability (-0.75).")
         score -= 0.75
-    elif p.age <= 35 and p.time_horizon_years >= 10.0:
+    elif not capped and p.age <= 35 and p.time_horizon_years >= 10.0:
         notes.append(f"Age {p.age} with a long runway supports compounding capacity (+0.5).")
         score += 0.5
 
     if p.goal == "income":
         notes.append("Income-focused goal tilts allocation toward bonds (-0.75).")
         score -= 0.75
-    elif p.goal == "wealth_growth":
+    elif not capped and p.goal == "wealth_growth":
         notes.append("Wealth-growth goal modestly supports equity exposure (+0.25).")
         score += 0.25
 
@@ -293,6 +342,11 @@ def build_plain_language_summary(
     allocation: Any,
 ) -> str:
     """Write a clear, jargon-free client summary for the suggested portfolio."""
+    profile = validate_client_profile(profile)
+    if not isinstance(policy, AssetMixPolicy) or not isinstance(
+        allocation, load_project05_optimizer().PortfolioAllocation
+    ):
+        raise ValueError("Expected risk policy and Project 5 allocation.")
     goal_text = GOAL_LABELS.get(profile.goal, profile.goal.replace("_", " "))
     tier_label = policy.tier.replace("_", " ").title()
 
@@ -335,11 +389,11 @@ def build_plain_language_summary(
             "to keep ups and downs as low as possible for your target return inside these limits:",
             *holdings,
             "",
-            f"In a typical year, this mix targets roughly **{exp_ret:.1f}% average annual "
+            f"The synthetic assumptions imply roughly **{exp_ret:.1f}% average annual "
             f"return** with around **{vol:.1f}% annual ups and downs**. On an illustrative "
-            f"$100,000 investment, most years might land roughly between **${example_low:,.0f} "
+            f"$100,000 investment, a one-volatility illustration spans **${example_low:,.0f} "
             f"({low_1y:+.1f}%)** and **${example_high:,.0f} ({high_1y:+.1f}%)**, though "
-            "sharper swings can happen during unusual markets.",
+            "actual results can fall outside this illustration.",
         ]
     )
     return "\n".join(lines)
@@ -352,13 +406,14 @@ def recommend_portfolio(
     """Build a Markowitz-optimal portfolio for ``profile`` reusing Project 5."""
     valid_profile = validate_client_profile(profile)
     policy = map_profile_to_asset_mix(valid_profile)
-    market_data = dict(cma) if cma is not None else load_capital_market_assumptions()
+    market_data = cma if cma is not None else load_capital_market_assumptions()
+    _validate_market_universe(market_data)
 
     opt = load_project05_optimizer()
     assets = list(market_data["assets"])
     expected_returns = market_data["expected_returns"]
     covariance_matrix = market_data["covariance_matrix"]
-    rf = float(market_data.get("risk_free_rate", 0.03))
+    rf = market_data.get("risk_free_rate", 0.03)
 
     bounds_seq = [policy.asset_bounds[a] for a in assets]
 
@@ -385,8 +440,12 @@ def recommend_portfolio(
         name=f"{valid_profile.client_id}_{policy.tier.lower()}",
     )
 
-    eq_wt = float(allocation.weights.get("US_EQUITY", 0.0) + allocation.weights.get("INTL_EQUITY", 0.0))
-    fi_wt = float(allocation.weights.get("CORP_BOND", 0.0) + allocation.weights.get("US_TREASURY", 0.0))
+    eq_wt = float(
+        allocation.weights.get("US_EQUITY", 0.0) + allocation.weights.get("INTL_EQUITY", 0.0)
+    )
+    fi_wt = float(
+        allocation.weights.get("CORP_BOND", 0.0) + allocation.weights.get("US_TREASURY", 0.0)
+    )
     gold_wt = float(allocation.weights.get("GOLD", 0.0))
     summary = build_plain_language_summary(valid_profile, policy, allocation)
 
