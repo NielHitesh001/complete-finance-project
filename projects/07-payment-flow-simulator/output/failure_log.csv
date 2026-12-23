@@ -1,0 +1,8 @@
+failure_seq,timestamp,payment_id,payer_account,payee_account,attempted_amount,currency,failure_code,reason
+1,2026-12-23T10:00:09Z,PAY-0001,ACC-1001,ACC-1002,2500.00,USD,DUPLICATE_PAYMENT,Duplicate payment_id 'PAY-0001' already processed.
+2,2026-12-23T10:00:20Z,PAY-0004,ACC-1003,ACC-1001,900.00,USD,INSUFFICIENT_FUNDS,Insufficient funds in ACC-1003: available $400.00 < requested $900.00.
+3,2026-12-23T10:00:25Z,PAY-0005,ACC-1001,ACC-9999,150.00,USD,UNKNOWN_ACCOUNT,Unknown account(s): payee 'ACC-9999'.
+4,2026-12-23T10:00:30Z,PAY-0006,ACC-1005,ACC-1002,100.00,USD,ACCOUNT_INACTIVE,Account not active: payer ACC-1005 (FROZEN).
+5,2026-12-23T10:00:35Z,PAY-0007,ACC-1004,ACC-1004,50.00,USD,SELF_TRANSFER,Payer and payee accounts cannot be identical.
+6,2026-12-23T10:00:40Z,PAY-0008,ACC-1001,ACC-1004,-25.00,USD,INVALID_AMOUNT,Payment amount must be strictly positive; got '-25.00'.
+7,2026-12-23T10:00:55Z,PAY-0011,ACC-1002,ACC-1004,400.00,USD,PROCESSING_FAILURE,Simulated payment rail timeout; staged debit/credit rolled back atomically.

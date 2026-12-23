@@ -1,0 +1,6 @@
+account_id,owner_name,status,currency,opening_balance,total_debits,total_credits,net_change,closing_balance,settled_out_count,settled_in_count
+ACC-1001,Alice Corp,ACTIVE,USD,10000.00,3500.00,500.00,-3000.00,7000.00,3,1
+ACC-1002,Bob Supply,ACTIVE,USD,5000.00,1000.00,2500.00,1500.00,6500.00,1,1
+ACC-1003,Carol Logistics,ACTIVE,USD,1200.00,1800.00,1333.33,-466.67,733.33,1,2
+ACC-1004,Dan Services,ACTIVE,USD,2500.00,500.00,2466.67,1966.67,4466.67,1,2
+ACC-1005,Eve Holdings,FROZEN,USD,1000.00,0.00,0.00,0.00,1000.00,0,0

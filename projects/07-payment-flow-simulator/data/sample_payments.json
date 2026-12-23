@@ -1,0 +1,161 @@
+{
+  "data_type": "SYNTHETIC_SAMPLE",
+  "description": "Clearly-labeled synthetic accounts and payment instructions exercising settlement, exact cent math, sequential liquidity, duplicate checks, insufficient funds, and rail failures.",
+  "accounts": [
+    {
+      "account_id": "ACC-1001",
+      "owner_name": "Alice Corp",
+      "currency": "USD",
+      "status": "ACTIVE",
+      "opening_balance": "10000.00"
+    },
+    {
+      "account_id": "ACC-1002",
+      "owner_name": "Bob Supply",
+      "currency": "USD",
+      "status": "ACTIVE",
+      "opening_balance": "5000.00"
+    },
+    {
+      "account_id": "ACC-1003",
+      "owner_name": "Carol Logistics",
+      "currency": "USD",
+      "status": "ACTIVE",
+      "opening_balance": "1200.00"
+    },
+    {
+      "account_id": "ACC-1004",
+      "owner_name": "Dan Services",
+      "currency": "USD",
+      "status": "ACTIVE",
+      "opening_balance": "2500.00"
+    },
+    {
+      "account_id": "ACC-1005",
+      "owner_name": "Eve Holdings",
+      "currency": "USD",
+      "status": "FROZEN",
+      "opening_balance": "1000.00"
+    }
+  ],
+  "payments": [
+    {
+      "payment_id": "PAY-0001",
+      "payer_account": "ACC-1001",
+      "payee_account": "ACC-1002",
+      "amount": "2500.00",
+      "currency": "USD",
+      "description": "Invoice #104 supplier payment",
+      "timestamp": "2026-12-23T10:00:01Z"
+    },
+    {
+      "payment_id": "PAY-0002",
+      "payer_account": "ACC-1002",
+      "payee_account": "ACC-1003",
+      "amount": "1000.00",
+      "currency": "USD",
+      "description": "Freight settlement",
+      "timestamp": "2026-12-23T10:00:05Z"
+    },
+    {
+      "payment_id": "PAY-0001",
+      "payer_account": "ACC-1001",
+      "payee_account": "ACC-1002",
+      "amount": "2500.00",
+      "currency": "USD",
+      "description": "Retry of Invoice #104 (duplicate)",
+      "timestamp": "2026-12-23T10:00:09Z"
+    },
+    {
+      "payment_id": "PAY-0003",
+      "payer_account": "ACC-1003",
+      "payee_account": "ACC-1004",
+      "amount": "1800.00",
+      "currency": "USD",
+      "description": "Equipment lease (uses PAY-0002 funds)",
+      "timestamp": "2026-12-23T10:00:15Z"
+    },
+    {
+      "payment_id": "PAY-0004",
+      "payer_account": "ACC-1003",
+      "payee_account": "ACC-1001",
+      "amount": "900.00",
+      "currency": "USD",
+      "description": "Overdraft attempt",
+      "timestamp": "2026-12-23T10:00:20Z"
+    },
+    {
+      "payment_id": "PAY-0005",
+      "payer_account": "ACC-1001",
+      "payee_account": "ACC-9999",
+      "amount": "150.00",
+      "currency": "USD",
+      "description": "Unknown beneficiary test",
+      "timestamp": "2026-12-23T10:00:25Z"
+    },
+    {
+      "payment_id": "PAY-0006",
+      "payer_account": "ACC-1005",
+      "payee_account": "ACC-1002",
+      "amount": "100.00",
+      "currency": "USD",
+      "description": "Frozen account transfer attempt",
+      "timestamp": "2026-12-23T10:00:30Z"
+    },
+    {
+      "payment_id": "PAY-0007",
+      "payer_account": "ACC-1004",
+      "payee_account": "ACC-1004",
+      "amount": "50.00",
+      "currency": "USD",
+      "description": "Self-transfer attempt",
+      "timestamp": "2026-12-23T10:00:35Z"
+    },
+    {
+      "payment_id": "PAY-0008",
+      "payer_account": "ACC-1001",
+      "payee_account": "ACC-1004",
+      "amount": "-25.00",
+      "currency": "USD",
+      "description": "Negative amount test",
+      "timestamp": "2026-12-23T10:00:40Z"
+    },
+    {
+      "payment_id": "PAY-0009",
+      "payer_account": "ACC-1001",
+      "payee_account": "ACC-1003",
+      "amount": "333.33",
+      "currency": "USD",
+      "description": "Split payout leg A (exact cents)",
+      "timestamp": "2026-12-23T10:00:45Z"
+    },
+    {
+      "payment_id": "PAY-0010",
+      "payer_account": "ACC-1001",
+      "payee_account": "ACC-1004",
+      "amount": "666.67",
+      "currency": "USD",
+      "description": "Split payout leg B (exact cents)",
+      "timestamp": "2026-12-23T10:00:50Z"
+    },
+    {
+      "payment_id": "PAY-0011",
+      "payer_account": "ACC-1002",
+      "payee_account": "ACC-1004",
+      "amount": "400.00",
+      "currency": "USD",
+      "description": "Simulated downstream rail outage",
+      "timestamp": "2026-12-23T10:00:55Z",
+      "simulate_rail_failure": true
+    },
+    {
+      "payment_id": "PAY-0012",
+      "payer_account": "ACC-1004",
+      "payee_account": "ACC-1001",
+      "amount": "500.00",
+      "currency": "USD",
+      "description": "Retainer refund",
+      "timestamp": "2026-12-23T10:01:00Z"
+    }
+  ]
+}
