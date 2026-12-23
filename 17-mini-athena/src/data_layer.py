@@ -23,7 +23,7 @@ from typing import Any
 
 import pandas as pd
 
-DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _MODULE_CACHE: dict[str, ModuleType] = {}
 
@@ -39,7 +39,7 @@ def load_project_module(
     if cache_key in _MODULE_CACHE:
         return _MODULE_CACHE[cache_key]
 
-    module_path = repo_root / "projects" / project_folder / "src" / module_filename
+    module_path = repo_root / project_folder / "src" / module_filename
     if not module_path.exists():
         raise FileNotFoundError(f"Expected module not found: {module_path}")
 
@@ -164,10 +164,9 @@ class AthenaDataStore:
 def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataStore:
     """Ingest all module outputs from Projects 1-16 read-only."""
     root = Path(repo_root) if repo_root is not None else DEFAULT_REPO_ROOT
-    projects_dir = root / "projects"
 
     # --- Project 1: Market Risk Engine (VaR) ---
-    p1_dir = projects_dir / "01-market-risk-engine"
+    p1_dir = root / "01-market-risk-engine"
     var_json = _read_json(p1_dir / "output" / "var_report.json")
     vr = var_json["var_result"]
     cleaned_prices_df = pd.read_csv(
@@ -195,7 +194,7 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     }
 
     # --- Project 2: Order Management System (OMS) ---
-    p2_dir = projects_dir / "02-oms"
+    p2_dir = root / "02-oms"
     oms_blotter = _read_csv_rows(p2_dir / "output" / "order_blotter.csv")
     oms_audit_rows = _read_csv_rows(p2_dir / "output" / "audit_log.csv")
     oms_audit_count = len(oms_audit_rows)
@@ -204,12 +203,12 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
         spot_prices["NVDA"] = 140.00
 
     # --- Project 3: Exchange Simulator & Matching Engine ---
-    p3_dir = projects_dir / "03-exchange-matching-engine"
+    p3_dir = root / "03-exchange-matching-engine"
     exchange_trades = _read_csv_rows(p3_dir / "output" / "trade_log.csv")
     order_book_rows = _read_csv_rows(p3_dir / "output" / "order_book_view.csv")
 
     # --- Project 4: Derivatives Pricing Engine ---
-    p4_dir = projects_dir / "04-derivatives-pricing-engine"
+    p4_dir = root / "04-derivatives-pricing-engine"
     option_book = _read_csv_rows(p4_dir / "output" / "option_valuations.csv")
     bond_book = _read_csv_rows(p4_dir / "output" / "bond_valuations.csv")
     inst_specs = _read_json(p4_dir / "data" / "sample_instruments.json")
@@ -217,7 +216,7 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     bond_specs = list(inst_specs.get("bonds", []))
 
     # --- Project 5: Portfolio Optimization ---
-    p5_dir = projects_dir / "05-portfolio-optimization"
+    p5_dir = root / "05-portfolio-optimization"
     optimized_portfolios = _read_csv_rows(p5_dir / "output" / "weight_table.csv")
     max_sharpe_row = next(
         (r for r in optimized_portfolios if r["portfolio"] == "max_sharpe"),
@@ -225,7 +224,7 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     )
 
     # --- Project 6: Credit Risk Model ---
-    p6_dir = projects_dir / "06-credit-risk-model"
+    p6_dir = root / "06-credit-risk-model"
     credit_loans = _read_csv_rows(p6_dir / "output" / "loan_risk_scores.csv")
     total_exp = sum(float(r["exposure"]) for r in credit_loans)
     total_el = sum(float(r["expected_loss"]) for r in credit_loans)
@@ -245,7 +244,7 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     }
 
     # --- Project 7: Payment Flow Simulator ---
-    p7_dir = projects_dir / "07-payment-flow-simulator"
+    p7_dir = root / "07-payment-flow-simulator"
     payment_settlements = _read_csv_rows(p7_dir / "output" / "settlement_report.csv")
     payment_failures = _read_csv_rows(p7_dir / "output" / "failure_log.csv")
     payment_ledger = _read_csv_rows(p7_dir / "output" / "ledger.csv")
@@ -261,12 +260,12 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     }
 
     # --- Project 8: Settlement & Reconciliation Engine ---
-    p8_dir = projects_dir / "08-reconciliation-engine"
+    p8_dir = root / "08-reconciliation-engine"
     recon_summary = _read_json(p8_dir / "output" / "match_summary.json")
     recon_breaks = _read_csv_rows(p8_dir / "output" / "break_report.csv")
 
     # --- Project 9: Liquidity & Cash Forecasting ---
-    p9_dir = projects_dir / "09-liquidity-cash-forecasting"
+    p9_dir = root / "09-liquidity-cash-forecasting"
     liq_rows = _read_csv_rows(p9_dir / "output" / "stress_scenarios.csv")
     liquidity_scenarios: dict[str, list[dict[str, Any]]] = {}
     for row in liq_rows:
@@ -315,7 +314,7 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     }
 
     # --- Project 10: Market Data Terminal (World Money read-only connector) ---
-    p10_dir = projects_dir / "10-market-data-terminal"
+    p10_dir = root / "10-market-data-terminal"
     p10_dashboard_exists = (p10_dir / "output" / "dashboard.html").exists()
     wm_mod = load_project_module(
         root, "10-market-data-terminal", "world_money_connector.py", "athena_p10_wm"
@@ -345,15 +344,15 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     }
 
     # --- Project 11: Trade Surveillance ---
-    p11_dir = projects_dir / "11-trade-surveillance"
+    p11_dir = root / "11-trade-surveillance"
     surveillance_alerts = _read_csv_rows(p11_dir / "output" / "surveillance_alerts.csv")
 
     # --- Project 12: Robo-Advisor ---
-    p12_dir = projects_dir / "12-robo-advisor"
+    p12_dir = root / "12-robo-advisor"
     robo_portfolios = _read_csv_rows(p12_dir / "output" / "suggested_portfolios.csv")
 
     # --- Project 13: Company Valuation (DCF & WACC) ---
-    p13_dir = projects_dir / "13-company-valuation"
+    p13_dir = root / "13-company-valuation"
     dcf_valuation_rows = _read_csv_rows(p13_dir / "output" / "valuation_range.csv")
     dcf_base_case = next(
         (r for r in dcf_valuation_rows if r["scenario_tag"] == "BASE_CASE"),
@@ -369,7 +368,7 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     )
 
     # --- Project 14: M&A Deal Analyzer ---
-    p14_dir = projects_dir / "14-ma-deal-analyzer"
+    p14_dir = root / "14-ma-deal-analyzer"
     ma_sensitivity_rows = _read_csv_rows(p14_dir / "output" / "sensitivity_tables.csv")
     ma_base_case = next(
         (
@@ -381,7 +380,7 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     )
 
     # --- Project 15: Fund Administration System ---
-    p15_dir = projects_dir / "15-fund-administration"
+    p15_dir = root / "15-fund-administration"
     fund_nav_history = _read_csv_rows(p15_dir / "output" / "nav_report.csv")
     fund_last = fund_nav_history[-1]
     fund_first = fund_nav_history[0]
@@ -399,7 +398,7 @@ def build_athena_data_store(repo_root: str | Path | None = None) -> AthenaDataSt
     }
 
     # --- Project 16: Hedge Fund Strategy Backtester ---
-    p16_dir = projects_dir / "16-strategy-backtester"
+    p16_dir = root / "16-strategy-backtester"
     p16_report_exists = (p16_dir / "output" / "performance_report.md").exists()
     bt_mod = load_project_module(
         root, "16-strategy-backtester", "backtester.py", "athena_p16_bt"

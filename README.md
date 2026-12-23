@@ -2,8 +2,8 @@
 
 Seventeen Python projects cover market risk, order management, exchange
 matching, pricing, portfolio optimization, treasury, surveillance, and related
-financial workflows. Each project under [`projects/`](projects) has its own README
-and test suite. [Mini Athena](projects/17-mini-athena) brings the first 16
+financial workflows. Each numbered folder at the repository root has its own README
+and test suite. [Mini Athena](17-mini-athena) brings the first 16
 projects together in a local dashboard using checked-in sample data and outputs.
 
 ## Run Mini Athena
@@ -13,8 +13,8 @@ From the repository root, use Python 3.13 to set up a virtual environment:
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r projects/17-mini-athena/requirements.txt
-cd projects/17-mini-athena
+python -m pip install -r 17-mini-athena/requirements.txt
+cd 17-mini-athena
 python src/run.py
 ```
 
@@ -32,13 +32,13 @@ From the repository root with the virtual environment active, run in Bash:
 ```bash
 (
   requirements=()
-  for manifest in projects/*/requirements.txt; do
+  for manifest in [0-9][0-9]-*/requirements.txt; do
     requirements+=(-r "$manifest")
   done
   python -m pip install "${requirements[@]}" || exit 1
 
   status=0
-  for suite in projects/*/tests; do
+  for suite in [0-9][0-9]-*/tests; do
     (cd "${suite%/tests}" && python -m pytest -q tests) || status=1
   done
   exit "$status"

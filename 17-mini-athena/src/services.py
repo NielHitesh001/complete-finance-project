@@ -37,7 +37,6 @@ class CommonPricingService:
         )
         self._company = self._p13.load_company_financials(
             store.repo_root
-            / "projects"
             / "13-company-valuation"
             / "data"
             / "synthetic_company_financials.json"

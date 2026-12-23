@@ -7,8 +7,8 @@ such as J.P. Morgan Athena and Goldman Sachs SecDB.
 ## Architecture (3 Pillars)
 
 1. **Shared Data Layer (`src/data_layer.py`)**
-   - Ingests and normalizes all module outputs from `projects/01-...` through
-     `projects/16-...` **read-only** into a single canonical `AthenaDataStore`.
+   - Ingests and normalizes the outputs of sibling projects `01-...` through
+     `16-...` **read-only** into a single canonical `AthenaDataStore`.
    - Provides a safe cached `importlib` module loader (`sys.modules` registered
      before `exec_module`) so domain engines run directly inside the platform.
 2. **Common Pricing & Risk Services (`src/services.py`)**

@@ -2,7 +2,7 @@
 
 Maps a wealth client's **age**, **goal**, **time horizon**, and **risk score**
 into a fiduciary strategic asset mix, then **explicitly reuses Project 5's
-Markowitz optimizer** (`projects/05-portfolio-optimization/src/optimizer.py`)
+Markowitz optimizer** ([`optimizer.py`](../05-portfolio-optimization/src/optimizer.py))
 to construct the optimal portfolio and generate a plain-language client summary.
 
 ## Components
