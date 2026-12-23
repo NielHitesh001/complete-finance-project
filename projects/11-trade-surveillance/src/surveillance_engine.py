@@ -16,6 +16,8 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
+from decimal import Context, Decimal, InvalidOperation, localcontext
+from functools import wraps
 from enum import Enum
 import json
 from pathlib import Path
@@ -56,7 +58,22 @@ class TradeExecution:
     seller_account: str
     seller_owner: str
     quantity: int
-    price: float
+    price: Decimal
+
+    def __post_init__(self):
+        _record_fields(
+            self,
+            (
+                "trade_id",
+                "symbol",
+                "buyer_account",
+                "buyer_owner",
+                "seller_account",
+                "seller_owner",
+            ),
+        )
+        _validate_positive_int(self.quantity, "quantity")
+        object.__setattr__(self, "price", _price(self.price, "price"))
 
 
 @dataclass(frozen=True)
@@ -71,7 +88,14 @@ class OrderEvent:
     symbol: str
     side: str
     quantity: int
-    price: float
+    price: Decimal
+
+    def __post_init__(self):
+        _record_fields(self, ("event_id", "order_id", "account_id", "symbol"))
+        if self.action not in ("SUBMIT", "CANCEL") or self.side not in ("BUY", "SELL"):
+            raise ValueError("Invalid order action or side.")
+        _validate_positive_int(self.quantity, "quantity")
+        object.__setattr__(self, "price", _price(self.price, "price"))
 
 
 @dataclass(frozen=True)
@@ -83,6 +107,11 @@ class NewsRelease:
     symbol: str
     sentiment: str
     headline: str
+
+    def __post_init__(self):
+        _record_fields(self, ("news_id", "symbol", "headline"))
+        if self.sentiment not in ("POSITIVE", "NEGATIVE", "NEUTRAL"):
+            raise ValueError("Invalid news sentiment.")
 
 
 @dataclass(frozen=True)
@@ -112,106 +141,153 @@ def parse_iso_utc(raw_ts: str) -> datetime:
         text = text[:-1] + "+00:00"
     dt = datetime.fromisoformat(text)
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
+        raise ValueError("Timestamp requires an explicit UTC offset.")
     return dt.astimezone(timezone.utc)
 
 
 def _format_utc(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _validate_positive_int(val: Any, field_name: str) -> int:
-    if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
+    if isinstance(val, bool) or not isinstance(val, int) or not 0 < val < 10**100:
         raise ValueError(f"{field_name} must be a positive integer; got {val!r}.")
     return val
 
 
-def _validate_positive_float(val: Any, field_name: str) -> float:
-    if isinstance(val, bool):
-        raise ValueError(f"{field_name} must be a positive number; got {val!r}.")
-    num = float(val)
-    if num <= 0.0:
-        raise ValueError(f"{field_name} must be strictly positive; got {val!r}.")
-    return num
+def _text(value, label):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must be nonempty text.")
+    return value.strip()
 
 
-def _validate_side(side: str) -> str:
-    norm = str(side).strip().upper()
-    if norm not in ("BUY", "SELL"):
-        raise ValueError(f"side must be BUY or SELL; got {side!r}.")
-    return norm
+def _price(value, label):
+    if isinstance(value, bool) or not isinstance(value, (int, float, str, Decimal)):
+        raise ValueError(f"{label} must be a decimal number.")
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"Invalid {label}.") from exc
+    if (
+        not result.is_finite()
+        or result <= 0
+        or result.adjusted() >= 100
+        or result.as_tuple().exponent < -40
+    ):
+        raise ValueError(f"{label} must be positive and within supported decimal range.")
+    return result
 
 
-def load_surveillance_dataset(
-    json_path: str | Path,
-) -> tuple[str, list[TradeExecution], list[OrderEvent], list[NewsRelease]]:
-    """Load and validate trades, order events, and news releases from JSON."""
-    path = Path(json_path)
-    if not path.exists():
-        raise FileNotFoundError(f"Surveillance dataset not found: {path}")
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    data_type = str(payload.get("data_type", "UNKNOWN"))
-
-    trades: list[TradeExecution] = []
-    for raw in payload.get("trades", []):
-        trades.append(
-            TradeExecution(
-                trade_id=str(raw["trade_id"]).strip(),
-                timestamp=parse_iso_utc(raw["timestamp"]),
-                symbol=str(raw["symbol"]).strip().upper(),
-                buyer_account=str(raw["buyer_account"]).strip(),
-                buyer_owner=str(raw["buyer_owner"]).strip(),
-                seller_account=str(raw["seller_account"]).strip(),
-                seller_owner=str(raw["seller_owner"]).strip(),
-                quantity=_validate_positive_int(raw["quantity"], "quantity"),
-                price=_validate_positive_float(raw["price"], "price"),
-            )
-        )
-
-    order_events: list[OrderEvent] = []
-    for raw in payload.get("order_events", []):
-        action = str(raw["action"]).strip().upper()
-        if action not in ("SUBMIT", "CANCEL"):
-            raise ValueError(f"order_event action must be SUBMIT or CANCEL; got {action!r}.")
-        order_events.append(
-            OrderEvent(
-                event_id=str(raw["event_id"]).strip(),
-                order_id=str(raw["order_id"]).strip(),
-                timestamp=parse_iso_utc(raw["timestamp"]),
-                action=action,
-                account_id=str(raw["account_id"]).strip(),
-                symbol=str(raw["symbol"]).strip().upper(),
-                side=_validate_side(raw["side"]),
-                quantity=_validate_positive_int(raw["quantity"], "quantity"),
-                price=_validate_positive_float(raw["price"], "price"),
-            )
-        )
-
-    news_events: list[NewsRelease] = []
-    for raw in payload.get("news_events", []):
-        sentiment = str(raw["sentiment"]).strip().upper()
-        if sentiment not in ("POSITIVE", "NEGATIVE", "NEUTRAL"):
-            raise ValueError(
-                f"news sentiment must be POSITIVE, NEGATIVE, or NEUTRAL; got {sentiment!r}."
-            )
-        news_events.append(
-            NewsRelease(
-                news_id=str(raw["news_id"]).strip(),
-                timestamp=parse_iso_utc(raw["timestamp"]),
-                symbol=str(raw["symbol"]).strip().upper(),
-                sentiment=sentiment,
-                headline=str(raw["headline"]).strip(),
-            )
-        )
-
-    return data_type, trades, order_events, news_events
+def _record_fields(record, fields):
+    for name in fields:
+        _text(getattr(record, name), name)
+    if not isinstance(record.timestamp, datetime) or record.timestamp.utcoffset() is None:
+        raise ValueError("Record timestamp requires a timezone.")
 
 
+def _validate_config(config):
+    if not isinstance(config, SurveillanceConfig):
+        raise ValueError("Expected SurveillanceConfig.")
+    for field in (
+        "wash_window_seconds",
+        "spoof_min_quantity",
+        "spoof_cancel_window_seconds",
+        "pre_news_window_minutes",
+    ):
+        _validate_positive_int(getattr(config, field), field)
+    for field in (
+        "wash_qty_tolerance_pct",
+        "wash_price_tolerance_pct",
+        "spoof_size_multiple",
+        "pre_news_move_threshold_pct",
+    ):
+        value = getattr(config, field)
+        if field.startswith("wash_") and type(value) in (int, float, Decimal) and value == 0:
+            continue
+        _price(value, field)
+    if config.pre_news_window_minutes > 10**6:
+        raise ValueError("pre_news_window_minutes exceeds supported range.")
+
+
+def _records(records, record_type, id_field):
+    if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
+        raise ValueError(f"Expected a sequence of {record_type.__name__} records.")
+    seen = set()
+    for i, record in enumerate(records, 1):
+        if not isinstance(record, record_type):
+            raise ValueError(f"Invalid {record_type.__name__} at row {i}.")
+        key = getattr(record, id_field)
+        if key in seen:
+            raise ValueError(f"Duplicate {id_field} {key!r} at row {i}.")
+        seen.add(key)
+
+
+def load_surveillance_dataset(json_path: str | Path):
+    """Load and validate synthetic surveillance records from JSON."""
+    if not isinstance(json_path, (str, Path)) or not str(json_path).strip():
+        raise ValueError("Expected a dataset path.")
+    payload = json.loads(Path(json_path).read_text(encoding="utf-8"), parse_float=Decimal)
+    if not isinstance(payload, dict) or payload.get("data_type") != "SYNTHETIC_SAMPLE":
+        raise ValueError("Expected labeled synthetic surveillance records.")
+
+    def load(group, cls, id_field, text_fields):
+        rows = payload.get(group, [])
+        if not isinstance(rows, list):
+            raise ValueError(f"{group} must be an array.")
+        records = []
+        for index, row in enumerate(rows, 1):
+            try:
+                if not isinstance(row, dict):
+                    raise ValueError("Expected a record object.")
+                data = dict(row)
+                data["timestamp"] = parse_iso_utc(data["timestamp"])
+                for key in text_fields:
+                    data[key] = _text(data[key], key)
+                    if key in ("symbol", "side", "action", "sentiment"):
+                        data[key] = data[key].upper()
+                records.append(cls(**data))
+            except (ValueError, KeyError, TypeError) as exc:
+                raise ValueError(f"{group} row {index}: {exc}") from exc
+        _records(records, cls, id_field)
+        return records
+
+    trades = load(
+        "trades",
+        TradeExecution,
+        "trade_id",
+        ("trade_id", "symbol", "buyer_account", "buyer_owner", "seller_account", "seller_owner"),
+    )
+    orders = load(
+        "order_events",
+        OrderEvent,
+        "event_id",
+        ("event_id", "order_id", "symbol", "side", "action", "account_id"),
+    )
+    news = load(
+        "news_events", NewsRelease, "news_id", ("news_id", "symbol", "headline", "sentiment")
+    )
+    if not trades and not orders and not news:
+        raise ValueError("Expected at least one surveillance record.")
+    return payload["data_type"], trades, orders, news
+
+
+def _exact_math(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        with localcontext(Context(prec=256)):
+            return fn(*args, **kwargs)
+
+    return wrapped
+
+
+@_exact_math
 def detect_wash_trades(
     trades: Sequence[TradeExecution],
     config: SurveillanceConfig = SurveillanceConfig(),
 ) -> list[dict[str, Any]]:
     """Flag direct self-trades / shared owners and rapid A<->B round-trip wash pairs."""
+    _validate_config(config)
+    _records(trades, TradeExecution, "trade_id")
     raw_alerts: list[dict[str, Any]] = []
     non_self_by_symbol: dict[str, list[TradeExecution]] = defaultdict(list)
 
@@ -265,17 +341,17 @@ def detect_wash_trades(
                 if elapsed > config.wash_window_seconds:
                     break
                 reversed_sides = (
-                    t1.buyer_account == t2.seller_account
-                    and t1.seller_account == t2.buyer_account
+                    t1.buyer_account == t2.seller_account and t1.seller_account == t2.buyer_account
                 )
                 if not reversed_sides:
                     continue
-                qty_diff_pct = abs(t2.quantity - t1.quantity) / float(max(t1.quantity, t2.quantity))
+                qty_diff_pct = abs(t2.quantity - t1.quantity) / Decimal(
+                    max(t1.quantity, t2.quantity)
+                )
                 px_diff_pct = abs(t2.price - t1.price) / t1.price
-                if (
-                    qty_diff_pct <= config.wash_qty_tolerance_pct
-                    and px_diff_pct <= config.wash_price_tolerance_pct
-                ):
+                if qty_diff_pct <= Decimal(
+                    str(config.wash_qty_tolerance_pct)
+                ) and px_diff_pct <= Decimal(str(config.wash_price_tolerance_pct)):
                     used_ids.add(t1.trade_id)
                     used_ids.add(t2.trade_id)
                     raw_alerts.append(
@@ -303,18 +379,26 @@ def detect_wash_trades(
     return raw_alerts
 
 
+@_exact_math
 def detect_spoofing(
     trades: Sequence[TradeExecution],
     order_events: Sequence[OrderEvent],
     config: SurveillanceConfig = SurveillanceConfig(),
 ) -> list[dict[str, Any]]:
     """Flag rapid-cancelled large orders active during opposite-side executions."""
+    _validate_config(config)
+    _records(trades, TradeExecution, "trade_id")
+    _records(order_events, OrderEvent, "event_id")
     submits: dict[str, OrderEvent] = {}
     cancels: dict[str, OrderEvent] = {}
     for ev in sorted(order_events, key=lambda e: e.timestamp):
         if ev.action == "SUBMIT":
+            if ev.order_id in submits:
+                raise ValueError(f"Duplicate submit for {ev.order_id}.")
             submits[ev.order_id] = ev
         elif ev.action == "CANCEL":
+            if ev.order_id in cancels:
+                raise ValueError(f"Duplicate cancel for {ev.order_id}.")
             cancels[ev.order_id] = ev
 
     rapid_cancelled: list[tuple[OrderEvent, OrderEvent, float]] = []
@@ -322,6 +406,12 @@ def detect_spoofing(
         can = cancels.get(order_id)
         if can is None:
             continue
+        if (sub.account_id, sub.symbol, sub.side) != (
+            can.account_id,
+            can.symbol,
+            can.side,
+        ) or can.timestamp < sub.timestamp:
+            raise ValueError(f"Inconsistent cancellation for {order_id}.")
         lifespan = (can.timestamp - sub.timestamp).total_seconds()
         if 0.0 <= lifespan <= config.spoof_cancel_window_seconds:
             rapid_cancelled.append((sub, can, lifespan))
@@ -342,15 +432,14 @@ def detect_spoofing(
                 if sub.account_id == account_id
                 and sub.symbol == trade.symbol
                 and sub.side != exec_side
-                and sub.timestamp <= trade.timestamp <= can.timestamp
+                and sub.timestamp <= trade.timestamp < can.timestamp
             ]
             if not matched_orders:
                 continue
             total_spoof_qty = sum(sub.quantity for sub, _, _ in matched_orders)
-            ratio = total_spoof_qty / float(trade.quantity)
-            if (
-                total_spoof_qty >= config.spoof_min_quantity
-                and ratio >= config.spoof_size_multiple
+            ratio = total_spoof_qty / Decimal(trade.quantity)
+            if total_spoof_qty >= config.spoof_min_quantity and ratio >= Decimal(
+                str(config.spoof_size_multiple)
             ):
                 spoof_side = matched_orders[0][0].side
                 order_ids = ",".join(sub.order_id for sub, _, _ in matched_orders)
@@ -384,12 +473,16 @@ def detect_spoofing(
     return raw_alerts
 
 
+@_exact_math
 def detect_pre_news_price_moves(
     trades: Sequence[TradeExecution],
     news_events: Sequence[NewsRelease],
     config: SurveillanceConfig = SurveillanceConfig(),
 ) -> list[dict[str, Any]]:
     """Flag abnormal directional price moves strictly inside the pre-news window."""
+    _validate_config(config)
+    _records(trades, TradeExecution, "trade_id")
+    _records(news_events, NewsRelease, "news_id")
     trades_by_symbol: dict[str, list[TradeExecution]] = defaultdict(list)
     for trade in sorted(trades, key=lambda t: (t.timestamp, t.trade_id)):
         trades_by_symbol[trade.symbol].append(trade)
@@ -397,7 +490,7 @@ def detect_pre_news_price_moves(
     raw_alerts: list[dict[str, Any]] = []
     lookback = timedelta(minutes=config.pre_news_window_minutes)
 
-    for news in sorted(news_events, key=lambda n: n.timestamp):
+    for news in sorted(news_events, key=lambda n: (n.timestamp, n.news_id)):
         sym_trades = trades_by_symbol.get(news.symbol, [])
         if not sym_trades:
             continue
@@ -418,12 +511,21 @@ def detect_pre_news_price_moves(
             anchor_price = anchor_trade.price
 
         end_trade = window_trades[-1]
-        move_pct = ((end_trade.price - anchor_price) / anchor_price) * 100.0
+        move_pct = ((end_trade.price - anchor_price) / anchor_price) * 100
 
         triggered = (
-            (news.sentiment == "POSITIVE" and move_pct >= config.pre_news_move_threshold_pct)
-            or (news.sentiment == "NEGATIVE" and move_pct <= -config.pre_news_move_threshold_pct)
-            or (news.sentiment == "NEUTRAL" and abs(move_pct) >= config.pre_news_move_threshold_pct)
+            (
+                news.sentiment == "POSITIVE"
+                and move_pct >= Decimal(str(config.pre_news_move_threshold_pct))
+            )
+            or (
+                news.sentiment == "NEGATIVE"
+                and move_pct <= -Decimal(str(config.pre_news_move_threshold_pct))
+            )
+            or (
+                news.sentiment == "NEUTRAL"
+                and abs(move_pct) >= Decimal(str(config.pre_news_move_threshold_pct))
+            )
         )
         if not triggered:
             continue
@@ -442,7 +544,11 @@ def detect_pre_news_price_moves(
 
         severity = "CRITICAL" if abs(move_pct) >= 4.0 else "HIGH"
         mins_before = max(0.0, (news.timestamp - anchor_trade.timestamp).total_seconds() / 60.0)
-        evidence = ",".join([news.news_id] + [t.trade_id for t in window_trades])
+        evidence = ",".join(
+            dict.fromkeys(
+                [news.news_id, anchor_trade.trade_id] + [t.trade_id for t in window_trades]
+            )
+        )
 
         raw_alerts.append(
             {
@@ -459,7 +565,7 @@ def detect_pre_news_price_moves(
                 "reason": (
                     f"Unusual {move_pct:+.2f}% pre-news move on {news.symbol} "
                     f"(${anchor_price:.2f} -> ${end_trade.price:.2f} over ~{mins_before:.0f}m) "
-                    f"strictly before {news.sentiment} news ({news.news_id}: \"{news.headline}\"); "
+                    f'strictly before {news.sentiment} news ({news.news_id}: "{news.headline}"); '
                     f"dominant account {dom_account} was {action_word}."
                 ),
             }
@@ -501,6 +607,7 @@ def run_surveillance(
 
 
 def format_alerts_table(alerts: Sequence[SurveillanceAlert]) -> str:
+    _records(alerts, SurveillanceAlert, "alert_id")
     if not alerts:
         return "(no surveillance alerts triggered)"
     lines: list[str] = []

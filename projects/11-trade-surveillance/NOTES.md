@@ -32,3 +32,17 @@ one-sided accumulation or selling by one account.
 That is why the rule filters strictly to `window_start <= trade_time <
 news_time`, completely ignoring post-news trades like the `GLD` control in our
 sample dataset.
+
+## 4. Ordering and evidence decisions
+
+Timestamps require an explicit timezone and are compared in UTC. Ambiguous
+ties at cancellation do not establish that the order was still live. A
+cancellation must match the original account, symbol and side. Repeated
+submit or cancel records for the same order are rejected. Orders may still
+be open at the end of a snapshot.
+
+Price and threshold comparisons use exact decimal arithmetic with a fixed
+context. The pre-news alert lists the anchor trade so reviewers can reproduce
+the percentage move. Account activity is calculated only from trades in the
+window. Exact release-time trades are excluded. These deterministic rules
+produce review leads from the supplied records and cannot establish intent.

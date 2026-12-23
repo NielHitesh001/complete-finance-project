@@ -31,15 +31,27 @@ def test_direct_and_round_trip_wash_trade_detection() -> None:
     cfg = SurveillanceConfig(wash_window_seconds=60)
     trades = [
         # Direct same-account wash
-        TradeExecution("T1", parse_iso_utc("2026-01-01T10:00:00Z"), "AAPL", "A1", "O1", "A1", "O1", 100, 100.0),
+        TradeExecution(
+            "T1", parse_iso_utc("2026-01-01T10:00:00Z"), "AAPL", "A1", "O1", "A1", "O1", 100, 100.0
+        ),
         # Benign distinct owners
-        TradeExecution("T2", parse_iso_utc("2026-01-01T10:01:00Z"), "AAPL", "A2", "O2", "A3", "O3", 100, 100.0),
+        TradeExecution(
+            "T2", parse_iso_utc("2026-01-01T10:01:00Z"), "AAPL", "A2", "O2", "A3", "O3", 100, 100.0
+        ),
         # Valid round-trip within 30s
-        TradeExecution("T3", parse_iso_utc("2026-01-01T10:05:00Z"), "MSFT", "X", "OX", "Y", "OY", 500, 200.0),
-        TradeExecution("T4", parse_iso_utc("2026-01-01T10:05:30Z"), "MSFT", "Y", "OY", "X", "OX", 500, 200.1),
+        TradeExecution(
+            "T3", parse_iso_utc("2026-01-01T10:05:00Z"), "MSFT", "X", "OX", "Y", "OY", 500, 200.0
+        ),
+        TradeExecution(
+            "T4", parse_iso_utc("2026-01-01T10:05:30Z"), "MSFT", "Y", "OY", "X", "OX", 500, 200.1
+        ),
         # Outside wash window (180s > 60s) -> must NOT alert
-        TradeExecution("T5", parse_iso_utc("2026-01-01T10:10:00Z"), "NVDA", "M", "OM", "N", "ON", 500, 140.0),
-        TradeExecution("T6", parse_iso_utc("2026-01-01T10:13:00Z"), "NVDA", "N", "ON", "M", "OM", 500, 140.0),
+        TradeExecution(
+            "T5", parse_iso_utc("2026-01-01T10:10:00Z"), "NVDA", "M", "OM", "N", "ON", 500, 140.0
+        ),
+        TradeExecution(
+            "T6", parse_iso_utc("2026-01-01T10:13:00Z"), "NVDA", "N", "ON", "M", "OM", 500, 140.0
+        ),
     ]
     alerts = detect_wash_trades(trades, cfg)
     assert len(alerts) == 2
@@ -47,33 +59,117 @@ def test_direct_and_round_trip_wash_trade_detection() -> None:
 
 
 def test_spoofing_detection_and_negative_controls() -> None:
-    cfg = SurveillanceConfig(spoof_min_quantity=1000, spoof_size_multiple=5.0, spoof_cancel_window_seconds=30)
-    trade = TradeExecution("T1", parse_iso_utc("2026-01-01T10:00:05Z"), "MSFT", "S1", "O1", "LP", "OL", 200, 400.0)
+    cfg = SurveillanceConfig(
+        spoof_min_quantity=1000, spoof_size_multiple=5.0, spoof_cancel_window_seconds=30
+    )
+    trade = TradeExecution(
+        "T1", parse_iso_utc("2026-01-01T10:00:05Z"), "MSFT", "S1", "O1", "LP", "OL", 200, 400.0
+    )
     # Valid spoof: SELL 2000 submitted before fill, cancelled 4s after fill
     events = [
-        OrderEvent("E1", "ORD-1", parse_iso_utc("2026-01-01T10:00:00Z"), "SUBMIT", "S1", "MSFT", "SELL", 2000, 400.2),
-        OrderEvent("E2", "ORD-1", parse_iso_utc("2026-01-01T10:00:09Z"), "CANCEL", "S1", "MSFT", "SELL", 2000, 400.2),
+        OrderEvent(
+            "E1",
+            "ORD-1",
+            parse_iso_utc("2026-01-01T10:00:00Z"),
+            "SUBMIT",
+            "S1",
+            "MSFT",
+            "SELL",
+            2000,
+            400.2,
+        ),
+        OrderEvent(
+            "E2",
+            "ORD-1",
+            parse_iso_utc("2026-01-01T10:00:09Z"),
+            "CANCEL",
+            "S1",
+            "MSFT",
+            "SELL",
+            2000,
+            400.2,
+        ),
     ]
     assert len(detect_spoofing([trade], events, cfg)) == 1
 
     # Negative control 1: same-side resting order (BUY while executing BUY)
     same_side = [
-        OrderEvent("E1", "ORD-1", parse_iso_utc("2026-01-01T10:00:00Z"), "SUBMIT", "S1", "MSFT", "BUY", 2000, 399.5),
-        OrderEvent("E2", "ORD-1", parse_iso_utc("2026-01-01T10:00:09Z"), "CANCEL", "S1", "MSFT", "BUY", 2000, 399.5),
+        OrderEvent(
+            "E1",
+            "ORD-1",
+            parse_iso_utc("2026-01-01T10:00:00Z"),
+            "SUBMIT",
+            "S1",
+            "MSFT",
+            "BUY",
+            2000,
+            399.5,
+        ),
+        OrderEvent(
+            "E2",
+            "ORD-1",
+            parse_iso_utc("2026-01-01T10:00:09Z"),
+            "CANCEL",
+            "S1",
+            "MSFT",
+            "BUY",
+            2000,
+            399.5,
+        ),
     ]
     assert detect_spoofing([trade], same_side, cfg) == []
 
     # Negative control 2: cancelled slowly (outside 30s lifespan window)
     slow_cancel = [
-        OrderEvent("E1", "ORD-1", parse_iso_utc("2026-01-01T10:00:00Z"), "SUBMIT", "S1", "MSFT", "SELL", 2000, 400.2),
-        OrderEvent("E2", "ORD-1", parse_iso_utc("2026-01-01T10:02:00Z"), "CANCEL", "S1", "MSFT", "SELL", 2000, 400.2),
+        OrderEvent(
+            "E1",
+            "ORD-1",
+            parse_iso_utc("2026-01-01T10:00:00Z"),
+            "SUBMIT",
+            "S1",
+            "MSFT",
+            "SELL",
+            2000,
+            400.2,
+        ),
+        OrderEvent(
+            "E2",
+            "ORD-1",
+            parse_iso_utc("2026-01-01T10:02:00Z"),
+            "CANCEL",
+            "S1",
+            "MSFT",
+            "SELL",
+            2000,
+            400.2,
+        ),
     ]
     assert detect_spoofing([trade], slow_cancel, cfg) == []
 
     # Negative control 3: spoof qty below 5x multiple (800 < 5*200)
     small_order = [
-        OrderEvent("E1", "ORD-1", parse_iso_utc("2026-01-01T10:00:00Z"), "SUBMIT", "S1", "MSFT", "SELL", 800, 400.2),
-        OrderEvent("E2", "ORD-1", parse_iso_utc("2026-01-01T10:00:09Z"), "CANCEL", "S1", "MSFT", "SELL", 800, 400.2),
+        OrderEvent(
+            "E1",
+            "ORD-1",
+            parse_iso_utc("2026-01-01T10:00:00Z"),
+            "SUBMIT",
+            "S1",
+            "MSFT",
+            "SELL",
+            800,
+            400.2,
+        ),
+        OrderEvent(
+            "E2",
+            "ORD-1",
+            parse_iso_utc("2026-01-01T10:00:09Z"),
+            "CANCEL",
+            "S1",
+            "MSFT",
+            "SELL",
+            800,
+            400.2,
+        ),
     ]
     assert detect_spoofing([trade], small_order, cfg) == []
 
@@ -84,15 +180,31 @@ def test_pre_news_move_strictly_before_release_timestamp() -> None:
 
     # Post-news rally only -> 0 alerts
     post_only = [
-        TradeExecution("T0", parse_iso_utc("2026-01-01T11:00:00Z"), "XYZ", "B", "OB", "S", "OS", 100, 100.0),
-        TradeExecution("T1", parse_iso_utc("2026-01-01T12:01:00Z"), "XYZ", "B", "OB", "S", "OS", 500, 110.0),
+        TradeExecution(
+            "T0", parse_iso_utc("2026-01-01T11:00:00Z"), "XYZ", "B", "OB", "S", "OS", 100, 100.0
+        ),
+        TradeExecution(
+            "T1", parse_iso_utc("2026-01-01T12:01:00Z"), "XYZ", "B", "OB", "S", "OS", 500, 110.0
+        ),
     ]
     assert detect_pre_news_price_moves(post_only, [news], cfg) == []
 
     # Pre-news rally +4.0% strictly before 12:00 -> 1 alert identifying ACC-INS
     pre_rally = [
-        TradeExecution("T0", parse_iso_utc("2026-01-01T11:00:00Z"), "XYZ", "B", "OB", "S", "OS", 100, 100.0),
-        TradeExecution("T1", parse_iso_utc("2026-01-01T11:45:00Z"), "XYZ", "ACC-INS", "OI", "S", "OS", 900, 104.0),
+        TradeExecution(
+            "T0", parse_iso_utc("2026-01-01T11:00:00Z"), "XYZ", "B", "OB", "S", "OS", 100, 100.0
+        ),
+        TradeExecution(
+            "T1",
+            parse_iso_utc("2026-01-01T11:45:00Z"),
+            "XYZ",
+            "ACC-INS",
+            "OI",
+            "S",
+            "OS",
+            900,
+            104.0,
+        ),
     ]
     alerts = detect_pre_news_price_moves(pre_rally, [news], cfg)
     assert len(alerts) == 1
@@ -100,8 +212,12 @@ def test_pre_news_move_strictly_before_release_timestamp() -> None:
 
     # Opposite direction move relative to POSITIVE news -> 0 alerts
     pre_drop = [
-        TradeExecution("T0", parse_iso_utc("2026-01-01T11:00:00Z"), "XYZ", "B", "OB", "S", "OS", 100, 100.0),
-        TradeExecution("T1", parse_iso_utc("2026-01-01T11:45:00Z"), "XYZ", "B", "OB", "S", "OS", 900, 95.0),
+        TradeExecution(
+            "T0", parse_iso_utc("2026-01-01T11:00:00Z"), "XYZ", "B", "OB", "S", "OS", 100, 100.0
+        ),
+        TradeExecution(
+            "T1", parse_iso_utc("2026-01-01T11:45:00Z"), "XYZ", "B", "OB", "S", "OS", 900, 95.0
+        ),
     ]
     assert detect_pre_news_price_moves(pre_drop, [news], cfg) == []
 
@@ -129,3 +245,53 @@ def test_sample_surveillance_records_end_to_end() -> None:
     assert "GLD" not in symbols
     assert symbols == {"AAPL", "NVDA", "MSFT", "BIOX", "RTLX"}
     assert all(len(a.reason) > 20 for a in alerts)
+
+
+def test_exact_wash_thresholds():
+    ts = parse_iso_utc("2026-01-01T10:00:00Z")
+    from datetime import timedelta
+
+    trade = TradeExecution("A", ts, "X", "A", "OA", "B", "OB", 100, 100)
+    reverse = TradeExecution("B", ts + timedelta(seconds=120), "X", "B", "OB", "A", "OA", 95, 100.5)
+    (alert,) = detect_wash_trades([reverse, trade])
+    assert alert["evidence_ids"] == "A,B"
+    assert "qty diff 5.00%" in alert["reason"]
+
+
+def test_spoof_order_must_still_be_resting_at_fill():
+    from dataclasses import replace
+
+    ts = parse_iso_utc("2026-01-01T10:00:04Z")
+    trade = TradeExecution("A", ts, "X", "A", "OA", "B", "OB", 200, 100)
+    order = OrderEvent(
+        "E1", "O", parse_iso_utc("2026-01-01T10:00:01Z"), "SUBMIT", "A", "X", "SELL", 1000, 100
+    )
+    cancel = replace(order, event_id="E2", action="CANCEL", timestamp=ts)
+    assert detect_spoofing([trade], [order, cancel]) == []
+    cancel = replace(cancel, timestamp=parse_iso_utc("2026-01-01T10:00:05Z"))
+    (alert,) = detect_spoofing([trade], [order, cancel])
+    assert "ratio=5.0x" in alert["metric_summary"]
+    with pytest.raises(ValueError, match="Duplicate"):
+        detect_spoofing([trade], [order, replace(order, event_id="E3"), cancel])
+
+
+def test_price_move_at_release_is_excluded():
+    early = parse_iso_utc("2026-01-01T10:00:00Z")
+    release = parse_iso_utc("2026-01-01T10:20:00Z")
+    from dataclasses import replace
+
+    anchor = TradeExecution("A", early, "X", "A", "OA", "B", "OB", 100, 100)
+    late = replace(anchor, trade_id="B", timestamp=release, price=102.5)
+    news = NewsRelease("N", release, "X", "POSITIVE", "News")
+    assert detect_pre_news_price_moves([anchor, late], [news]) == []
+    pre = replace(late, timestamp=parse_iso_utc("2026-01-01T10:19:59Z"))
+    (alert,) = detect_pre_news_price_moves([anchor, pre], [news])
+    assert "move=+2.50%" in alert["metric_summary"]
+
+
+@pytest.mark.parametrize("value", [True, 0, float("inf"), float("nan"), "bad"])
+def test_bad_prices_rejected(value):
+    with pytest.raises(ValueError, match="price"):
+        TradeExecution(
+            "A", parse_iso_utc("2026-01-01T10:00:00Z"), "X", "A", "OA", "B", "OB", 100, value
+        )

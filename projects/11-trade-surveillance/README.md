@@ -4,6 +4,11 @@ Rule-based compliance surveillance engine that scans trade executions,
 order-book events, and news release timestamps to detect suspicious patterns
 and emit an explainable alert list with reasons.
 
+## Components
+
+- `src/surveillance_engine.py` validates input and evaluates all three rules.
+- `src/run.py` loads the local sample and exports the alert list.
+
 ## Rules Implemented
 
 1. **Wash Trades (`WASH_TRADE`)**
@@ -19,7 +24,9 @@ and emit an explainable alert list with reasons.
    - Flags directional price moves `>= 2.5%` strictly **inside the 30-minute
      window before** a material news release timestamp (aligned with news
      sentiment), identifying the dominant net buyer/seller (`HIGH`/`CRITICAL`).
-   - Moves occurring **after** `news.timestamp` are ignored.
+   - Account volume uses trades within the window. The reference price uses
+     the last close before the window when available. Trades at or after the
+     release timestamp are excluded.
 
 ## Input & Data Provenance
 

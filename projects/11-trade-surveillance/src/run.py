@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import csv
+import logging
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -73,10 +74,15 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args) -> None:
     input_path = Path(args.input)
     data_type, trades, order_events, news_events = load_surveillance_dataset(input_path)
+    logging.info(
+        "Scanning %d trades, %d order events and %d news items",
+        len(trades),
+        len(order_events),
+        len(news_events),
+    )
     alerts = run_surveillance(trades, order_events, news_events, SurveillanceConfig())
 
     out_dir = Path(args.output_dir)
@@ -84,9 +90,7 @@ def main() -> None:
     _write_csv(out_csv, ALERT_COLUMNS, [a.to_csv_row() for a in alerts])
 
     if "SYNTHETIC" in data_type.upper():
-        print("=" * 76)
-        print("NOTICE: 100% SYNTHETIC SURVEILLANCE RECORDS — NOT REAL TRADING ACTIVITY")
-        print("=" * 76)
+        logging.warning("Synthetic surveillance sample")
 
     rule_counts = Counter(a.rule_type for a in alerts)
     print("Project 11 — Trade Surveillance Rules")
@@ -107,6 +111,18 @@ def main() -> None:
     print(format_alerts_table(alerts))
     print()
     print(f"Saved alerts CSV : {out_csv.resolve()}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting surveillance of %s", args.input)
+    try:
+        _run(args)
+    except (ValueError, OSError, ArithmeticError, csv.Error) as exc:
+        logging.error("Surveillance failed: %s", exc)
+        raise SystemExit(1) from None
+    logging.info("Surveillance complete")
 
 
 if __name__ == "__main__":
