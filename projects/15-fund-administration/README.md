@@ -32,7 +32,18 @@ crystallization on redemptions, and exact daily reconciliation.
   [`data/synthetic_fund_activity.json`](data/synthetic_fund_activity.json). No
   real fund holdings, prices, or investor records are used.
 
-## Outputs
+The CLI accepts synthetic USD packets with unique investor IDs, strictly
+increasing ISO dates and positive prices for every held asset. Signed fund
+expenses are negative. Interest and dividend receipts are positive. JSON
+numbers are read directly as Decimal or integer. Use Decimal or integers
+in Python, with at most 31 whole digits and 12 fractional digits.
+Calculations use fixed decimal precision and no random inputs.
+
+Subscriptions and redemptions after inception use the **current closing NAV
+per unit after fees and before flows**. Fees accrue once per supplied
+post-inception valuation date. See [NOTES.md](NOTES.md) for rounding rules.
+
+## Output
 
 Running `python src/run.py` prints the report and writes:
 
@@ -45,6 +56,9 @@ Running `python src/run.py` prints the report and writes:
 ## How to Run
 
 ```bash
+python -m pip install -r requirements.txt
+python src/run.py --help
+
 # Run end-to-end fund administration
 python src/run.py
 # Or as a module:

@@ -10,19 +10,23 @@ from __future__ import annotations
 
 import argparse
 import csv
+import logging
+from decimal import localcontext
 from pathlib import Path
 from typing import Mapping, Sequence
 
-try:
-    from src.fund_admin import (
+if __package__:
+    from .fund_admin import (
+        ACCOUNTING,
         DEFAULT_DATA_PATH,
         FundAdminResult,
         build_investor_statements_markdown,
         load_fund_packet,
         run_fund_administration,
     )
-except ModuleNotFoundError:
+else:
     from fund_admin import (
+        ACCOUNTING,
         DEFAULT_DATA_PATH,
         FundAdminResult,
         build_investor_statements_markdown,
@@ -100,9 +104,7 @@ def _print_report(result: FundAdminResult) -> None:
 
 def _parse_args() -> argparse.Namespace:
     project_root = Path(__file__).resolve().parent.parent
-    parser = argparse.ArgumentParser(
-        description="Run Project 15 Fund Administration System."
-    )
+    parser = argparse.ArgumentParser(description="Run Project 15 Fund Administration System.")
     parser.add_argument(
         "--input",
         default=str(DEFAULT_DATA_PATH),
@@ -116,10 +118,19 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args: argparse.Namespace) -> None:
+    if not args.input.strip() or not args.output_dir.strip():
+        raise ValueError("Input and output paths must be nonempty.")
     packet = load_fund_packet(args.input)
+    logging.info(
+        "Valuing %d dates for %d investors, fee terms %s",
+        len(packet.daily_valuations) + 1,
+        len(packet.investors),
+        packet.fee_terms,
+    )
+    logging.warning("Synthetic activity only")
     result = run_fund_administration(packet)
+    statements = build_investor_statements_markdown(result)
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -175,7 +186,7 @@ def main() -> None:
     )
 
     statements_path.write_text(
-        build_investor_statements_markdown(result),
+        statements,
         encoding="utf-8",
     )
 
@@ -183,6 +194,19 @@ def main() -> None:
     print("\nOutputs written:")
     print(f"  - {nav_csv_path}")
     print(f"  - {statements_path}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting NAV calculation from %s to %s", args.input, args.output_dir)
+    try:
+        with localcontext(ACCOUNTING):
+            _run(args)
+    except (ValueError, ArithmeticError, OSError, csv.Error) as exc:
+        logging.error("Fund administration failed for %s: %s", args.input, exc)
+        raise SystemExit(1) from None
+    logging.info("NAV and investor statements reconciled")
 
 
 if __name__ == "__main__":

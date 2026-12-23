@@ -53,3 +53,34 @@ At the end of every single day, two independent views must agree **to the penny*
 Sum of All Investor Capital Accounts  ==  Fund Ending NAV
 Units Outstanding × NAV per Unit      ==  Fund Ending NAV
 ```
+
+## 5. Timing and rounding
+
+Inception subscriptions buy units at the initial price. Opening trades,
+commissions and closing marks affect the first return. There is no fee on
+inception day. On later dates only opening capital participates in that
+day's P&L. Trades and operating cash flows precede the closing mark.
+Management fees and performance reserves are calculated before processing
+subscriptions and redemptions at that same close. Flows are processed in
+input order. Future prices never enter an earlier valuation.
+
+The engine uses a 96-digit Decimal context. Trade notionals, aggregate
+holdings value, fees, crystallizations and adjusted high-water marks round
+half-even to 12 decimal places in dollars. For gross P&L, allocate the
+absolute amount by opening capital, truncate to 12 places, then award each
+remaining trillionth to the largest fractional remainder. Break ties by
+ascending investor ID and restore the original sign. Inception uses initial
+subscriptions as weights. The resulting capital accounts must sum exactly
+to NAV each day.
+
+For printed capital balances, truncate each balance to cents and assign
+remaining cents by the same rule until the total equals half-even rounded
+fund NAV. The next opening uses the previous displayed close. This display
+adjustment never affects fees or returns. Other columns round independently.
+The unit check rounds the product of full-precision units and unit price to
+cents. Multiplying the shorter values shown in the CSV can differ.
+
+The model assumes one USD portfolio with no short sales or borrowing.
+It accrues fees on supplied dates only. It models fee crystallization at
+redemption and leaves those fees payable. It does not model fee payments
+or a separate annual crystallization event.
