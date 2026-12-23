@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+import logging
+from datetime import date
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Sequence
 
@@ -63,11 +65,7 @@ class BalanceSheet:
 
     @property
     def operating_current_assets(self) -> float:
-        return (
-            self.accounts_receivable
-            + self.inventory
-            + self.prepaid_and_other_current_assets
-        )
+        return self.accounts_receivable + self.inventory + self.prepaid_and_other_current_assets
 
     @property
     def operating_current_liabilities(self) -> float:
@@ -87,11 +85,7 @@ class BalanceSheet:
 
     @property
     def total_liabilities_and_equity(self) -> float:
-        return (
-            self.operating_current_liabilities
-            + self.total_debt
-            + self.shareholders_equity
-        )
+        return self.operating_current_liabilities + self.total_debt + self.shareholders_equity
 
 
 @dataclass(frozen=True)
@@ -120,6 +114,7 @@ class MarketInputs:
     risk_free_rate: float
     expected_market_return: float
     unlevered_asset_beta: float
+    market_debt_millions: float | None = None
 
 
 @dataclass(frozen=True)
@@ -240,144 +235,233 @@ class SensitivityGridResult:
     full_bull: SensitivityCell
 
 
-def _validate_forecast_assumptions(assumptions: ForecastAssumptions) -> None:
-    n = len(assumptions.projection_years)
-    if n == 0:
-        raise ValueError("projection_years must contain at least one forecast period.")
-    series_map = {
-        "revenue_growth_rates": assumptions.revenue_growth_rates,
-        "ebit_margins": assumptions.ebit_margins,
-        "da_pct_of_revenue": assumptions.da_pct_of_revenue,
-        "capex_pct_of_revenue": assumptions.capex_pct_of_revenue,
-        "nwc_pct_of_revenue": assumptions.nwc_pct_of_revenue,
-    }
-    for name, values in series_map.items():
-        if len(values) != n:
+def _number(value, name: str) -> float:
+    if type(value) not in (float, int):
+        raise ValueError(f"{name} must be numeric.")
+    try:
+        if math.isfinite(value):
+            return float(value)
+    except OverflowError:
+        pass
+    raise ValueError(f"{name} must be finite and within floating-point range.")
+
+
+def _sequence(values, name):
+    if not isinstance(values, (tuple, list)) or not values:
+        raise ValueError(f"{name} must be a non-empty array.")
+    return tuple(values)
+
+
+def _validate_forecast_assumptions(fa: ForecastAssumptions, year: int) -> None:
+    if not isinstance(fa, ForecastAssumptions):
+        raise ValueError("Expected forecast_assumptions.")
+    years = _sequence(fa.projection_years, "projection_years")
+    for i, label in enumerate(years, 1):
+        if label not in (f"FY{year+i}E", f"Y{i}"):
+            raise ValueError("projection_years must follow the last historical year in sequence.")
+    if _number(fa.terminal_growth_rate, "terminal_growth_rate") <= -1:
+        raise ValueError("terminal_growth_rate must exceed -100%.")
+    for name in (
+        "revenue_growth_rates",
+        "ebit_margins",
+        "da_pct_of_revenue",
+        "capex_pct_of_revenue",
+        "nwc_pct_of_revenue",
+    ):
+        values = _sequence(getattr(fa, name), name)
+        if len(values) != len(years):
+            raise ValueError(f"{name} length must match projection_years length.")
+        for i, value in enumerate(values):
+            _number(value, f"{name}[{i}]")
+            if name in ("capex_pct_of_revenue", "da_pct_of_revenue") and value < 0:
+                raise ValueError(f"{name} must be nonnegative.")
+            if name == "revenue_growth_rates" and value <= -1:
+                raise ValueError("Revenue growth must exceed -100%.")
+            if name == "ebit_margins" and value > 1:
+                raise ValueError("EBIT margins cannot exceed 100%.")
+
+
+def _validate_company(company: CompanyFinancials) -> None:
+    if not isinstance(company, CompanyFinancials):
+        raise ValueError("Expected CompanyFinancials.")
+    for key in ("company_name", "ticker", "sector", "valuation_date"):
+        value = getattr(company, key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{key} must be a nonempty string.")
+    if company.data_type not in ("SYNTHETIC_SAMPLE", "SYNTHETIC"):
+        raise ValueError("Financial statements must be labeled SYNTHETIC_SAMPLE or SYNTHETIC.")
+    if company.currency != "USD" or company.units != "USD_MILLIONS":
+        raise ValueError("Expected USD and USD_MILLIONS for this model.")
+    as_of = date.fromisoformat(company.valuation_date)
+    if (as_of.month, as_of.day) != (12, 31):
+        raise ValueError("valuation_date must be calendar year-end for full-year discounting.")
+    market = company.market_inputs
+    if not isinstance(market, MarketInputs):
+        raise ValueError("Expected MarketInputs.")
+    for name, value in vars(market).items():
+        if name == "market_debt_millions" and value is None:
+            continue
+        _number(value, name)
+    for name in ("current_share_price", "diluted_shares_millions"):
+        if getattr(market, name) <= 0:
+            raise ValueError(f"{name} must be strictly positive.")
+    history = _sequence(company.historical_statements, "historical_statements")
+    prior = None
+    for i, item in enumerate(history):
+        year = as_of.year - len(history) + i + 1
+        if not isinstance(item, HistoricalPeriod) or item.period != f"FY{year}":
             raise ValueError(
-                f"{name} length ({len(values)}) must match projection_years length ({n})."
+                "Expected consecutive historical periods ending in the valuation year."
             )
+        inc, bs, cf = item.income_statement, item.balance_sheet, item.cash_flow_statement
+        for statement, cls in ((inc, IncomeStatement), (bs, BalanceSheet), (cf, CashFlowStatement)):
+            if not isinstance(statement, cls):
+                raise ValueError(f"Expected {cls.__name__} for {item.period}.")
+            for name, value in vars(statement).items():
+                _number(value, name)
+                if value < 0 and name not in (
+                    "ebitda",
+                    "ebit",
+                    "ebt",
+                    "income_tax_expense",
+                    "net_income",
+                    "shareholders_equity",
+                    "net_debt_issuance",
+                    "change_in_nwc",
+                    "cash_from_operations",
+                ):
+                    raise ValueError(f"{name} cannot be negative.")
+        if inc.revenue <= 0:
+            raise ValueError("Historical revenue must be positive.")
+        checks = {
+            "EBITDA": (inc.ebitda, inc.revenue - inc.cogs_ex_da - inc.sga_and_rd),
+            "EBIT": (inc.ebit, inc.ebitda - inc.depreciation_and_amortization),
+            "EBT": (inc.ebt, inc.ebit - inc.interest_expense),
+            "net income": (inc.net_income, inc.ebt - inc.income_tax_expense),
+            "cash flow net income": (cf.net_income, inc.net_income),
+            "D&A": (cf.depreciation_and_amortization, inc.depreciation_and_amortization),
+            "operating cash flow": (
+                cf.cash_from_operations,
+                cf.net_income + cf.depreciation_and_amortization - cf.change_in_nwc,
+            ),
+            "balance sheet": (bs.total_assets, bs.total_liabilities_and_equity),
+        }
+        if prior is not None:
+            checks.update(
+                {
+                    "working capital": (bs.operating_nwc - prior.operating_nwc, cf.change_in_nwc),
+                    "PP&E": (
+                        bs.net_ppe,
+                        prior.net_ppe + cf.capex - cf.depreciation_and_amortization,
+                    ),
+                    "debt": (bs.total_debt, prior.total_debt + cf.net_debt_issuance),
+                    "equity": (
+                        bs.shareholders_equity,
+                        prior.shareholders_equity + cf.net_income - cf.dividends_and_buybacks,
+                    ),
+                    "cash": (
+                        bs.cash_and_equivalents,
+                        prior.cash_and_equivalents
+                        + cf.cash_from_operations
+                        - cf.capex
+                        + cf.net_debt_issuance
+                        - cf.dividends_and_buybacks,
+                    ),
+                }
+            )
+        for label, (actual, expected) in checks.items():
+            if not math.isclose(
+                _number(actual, label), _number(expected, label), rel_tol=1e-10, abs_tol=1e-8
+            ):
+                raise ValueError(
+                    f"{item.period} {label} does not reconcile ({actual} vs {expected})."
+                )
+        prior = bs
+    debt = market.market_debt_millions
+    if debt is not None and (
+        debt < 0 or (debt == 0) != (company.latest_period.balance_sheet.total_debt == 0)
+    ):
+        raise ValueError(
+            "market_debt_millions must be positive for outstanding debt and zero otherwise."
+        )
+    _validate_forecast_assumptions(company.forecast_assumptions, as_of.year)
 
 
 def load_company_financials(path: str | Path | None = None) -> CompanyFinancials:
-    """Load and validate a company's 3-statement JSON packet."""
-    source_path = Path(path) if path is not None else DEFAULT_DATA_PATH
-    payload = json.loads(source_path.read_text(encoding="utf-8"))
-
-    raw_periods = payload.get("historical_statements", [])
-    if not raw_periods:
-        raise ValueError("historical_statements must contain at least one period.")
-
-    periods: list[HistoricalPeriod] = []
-    for item in raw_periods:
-        is_raw = item["income_statement"]
-        bs_raw = item["balance_sheet"]
-        cf_raw = item["cash_flow_statement"]
-        periods.append(
+    """Load a synthetic three-statement packet and reconcile it before use."""
+    if path is not None and (not isinstance(path, (str, Path)) or not str(path).strip()):
+        raise ValueError("Expected a nonempty financial statements path.")
+    source = Path(path) if path is not None else DEFAULT_DATA_PATH
+    data = json.loads(source.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Expected a JSON object containing synthetic financial statements.")
+    try:
+        history = tuple(
             HistoricalPeriod(
-                period=str(item["period"]),
-                income_statement=IncomeStatement(
-                    revenue=float(is_raw["revenue"]),
-                    cogs_ex_da=float(is_raw["cogs_ex_da"]),
-                    sga_and_rd=float(is_raw["sga_and_rd"]),
-                    ebitda=float(is_raw["ebitda"]),
-                    depreciation_and_amortization=float(
-                        is_raw["depreciation_and_amortization"]
-                    ),
-                    ebit=float(is_raw["ebit"]),
-                    interest_expense=float(is_raw["interest_expense"]),
-                    ebt=float(is_raw["ebt"]),
-                    income_tax_expense=float(is_raw["income_tax_expense"]),
-                    net_income=float(is_raw["net_income"]),
-                ),
-                balance_sheet=BalanceSheet(
-                    cash_and_equivalents=float(bs_raw["cash_and_equivalents"]),
-                    accounts_receivable=float(bs_raw["accounts_receivable"]),
-                    inventory=float(bs_raw["inventory"]),
-                    prepaid_and_other_current_assets=float(
-                        bs_raw["prepaid_and_other_current_assets"]
-                    ),
-                    net_ppe=float(bs_raw["net_ppe"]),
-                    accounts_payable=float(bs_raw["accounts_payable"]),
-                    accrued_operating_liabilities=float(
-                        bs_raw["accrued_operating_liabilities"]
-                    ),
-                    short_term_debt=float(bs_raw["short_term_debt"]),
-                    long_term_debt=float(bs_raw["long_term_debt"]),
-                    shareholders_equity=float(bs_raw["shareholders_equity"]),
-                ),
-                cash_flow_statement=CashFlowStatement(
-                    net_income=float(cf_raw["net_income"]),
-                    depreciation_and_amortization=float(
-                        cf_raw["depreciation_and_amortization"]
-                    ),
-                    change_in_nwc=float(cf_raw["change_in_nwc"]),
-                    cash_from_operations=float(cf_raw["cash_from_operations"]),
-                    capex=float(cf_raw["capex"]),
-                    net_debt_issuance=float(cf_raw["net_debt_issuance"]),
-                    dividends_and_buybacks=float(cf_raw["dividends_and_buybacks"]),
-                ),
+                period=p["period"],
+                income_statement=IncomeStatement(**p["income_statement"]),
+                balance_sheet=BalanceSheet(**p["balance_sheet"]),
+                cash_flow_statement=CashFlowStatement(**p["cash_flow_statement"]),
             )
+            for p in _sequence(data["historical_statements"], "historical_statements")
         )
-
-    m_raw = payload["market_and_wacc_inputs"]
-    market_inputs = MarketInputs(
-        current_share_price=float(m_raw["current_share_price"]),
-        diluted_shares_millions=float(m_raw["diluted_shares_millions"]),
-        risk_free_rate=float(m_raw["risk_free_rate"]),
-        expected_market_return=float(m_raw["expected_market_return"]),
-        unlevered_asset_beta=float(m_raw["unlevered_asset_beta"]),
-    )
-    if market_inputs.current_share_price <= 0:
-        raise ValueError("current_share_price must be strictly positive.")
-    if market_inputs.diluted_shares_millions <= 0:
-        raise ValueError("diluted_shares_millions must be strictly positive.")
-
-    f_raw = payload["forecast_assumptions"]
-    forecast_assumptions = ForecastAssumptions(
-        projection_years=tuple(str(y) for y in f_raw["projection_years"]),
-        revenue_growth_rates=tuple(float(v) for v in f_raw["revenue_growth_rates"]),
-        ebit_margins=tuple(float(v) for v in f_raw["ebit_margins"]),
-        da_pct_of_revenue=tuple(float(v) for v in f_raw["da_pct_of_revenue"]),
-        capex_pct_of_revenue=tuple(float(v) for v in f_raw["capex_pct_of_revenue"]),
-        nwc_pct_of_revenue=tuple(float(v) for v in f_raw["nwc_pct_of_revenue"]),
-        terminal_growth_rate=float(f_raw["terminal_growth_rate"]),
-    )
-    _validate_forecast_assumptions(forecast_assumptions)
-
-    return CompanyFinancials(
-        data_type=str(payload.get("data_type", "UNKNOWN")),
-        company_name=str(payload["company_name"]),
-        ticker=str(payload["ticker"]),
-        sector=str(payload.get("sector", "General")),
-        currency=str(payload.get("currency", "USD")),
-        units=str(payload.get("units", "USD_MILLIONS")),
-        valuation_date=str(payload.get("valuation_date", "")),
-        historical_statements=tuple(periods),
-        market_inputs=market_inputs,
-        forecast_assumptions=forecast_assumptions,
-    )
+        raw = data["forecast_assumptions"]
+        forecast = ForecastAssumptions(
+            **{
+                f.name: (
+                    _sequence(raw[f.name], f.name)
+                    if f.name != "terminal_growth_rate"
+                    else raw[f.name]
+                )
+                for f in fields(ForecastAssumptions)
+            }
+        )
+        company = CompanyFinancials(
+            data_type=data["data_type"],
+            company_name=data["company_name"],
+            ticker=data["ticker"],
+            sector=data.get("sector", "General"),
+            currency=data["currency"],
+            units=data["units"],
+            valuation_date=data["valuation_date"],
+            historical_statements=history,
+            market_inputs=MarketInputs(**data["market_and_wacc_inputs"]),
+            forecast_assumptions=forecast,
+        )
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"Invalid financial statement packet in {source}: {exc}") from exc
+    _validate_company(company)
+    return company
 
 
 def lever_beta(unlevered_beta: float, tax_rate: float, debt_to_equity: float) -> float:
     """Re-lever an unlevered asset beta using the Hamada equation."""
+    _number(tax_rate, "tax_rate")
+    _number(debt_to_equity, "debt_to_equity")
     if not (0.0 <= tax_rate < 1.0):
         raise ValueError(f"tax_rate must be in [0, 1), got {tax_rate}.")
     if debt_to_equity < 0.0:
         raise ValueError(f"debt_to_equity cannot be negative, got {debt_to_equity}.")
-    return unlevered_beta * (1.0 + (1.0 - tax_rate) * debt_to_equity)
+    return _number(
+        _number(unlevered_beta, "unlevered_beta") * (1.0 + (1.0 - tax_rate) * debt_to_equity),
+        "levered_beta",
+    )
 
 
 def unlever_beta(levered_beta: float, tax_rate: float, debt_to_equity: float) -> float:
     """Unlever an observed equity beta using the inverse Hamada equation."""
+    _number(tax_rate, "tax_rate")
+    _number(debt_to_equity, "debt_to_equity")
     if not (0.0 <= tax_rate < 1.0):
         raise ValueError(f"tax_rate must be in [0, 1), got {tax_rate}.")
     if debt_to_equity < 0.0:
         raise ValueError(f"debt_to_equity cannot be negative, got {debt_to_equity}.")
-    return levered_beta / (1.0 + (1.0 - tax_rate) * debt_to_equity)
+    return _number(levered_beta, "levered_beta") / (1.0 + (1.0 - tax_rate) * debt_to_equity)
 
 
 def estimate_credit_spread_from_icr(icr: float) -> tuple[str, float]:
     """Map Interest Coverage Ratio (EBIT / Interest) to a synthetic rating and spread."""
+    _number(icr, "icr")
     for threshold, rating, spread in _ICR_SPREAD_TABLE:
         if icr >= threshold:
             return rating, spread
@@ -394,24 +478,25 @@ def compute_wacc(
 
     Steps:
     1. Derive effective tax rate from the latest Income Statement (or override).
-    2. Compute market value of equity (price * shares) and total debt from Balance Sheet.
+    2. Weight market equity and market debt, using book debt as a disclosed proxy if needed.
     3. Compute ERP = E[R_m] - r_f, lever beta via Hamada, and compute CAPM cost of equity.
     4. Compute Interest Coverage Ratio (EBIT / Interest), look up synthetic credit
        spread (or override), and compute after-tax cost of debt.
     5. Combine components into market-weighted WACC.
     """
+    _validate_company(company)
+    if (
+        credit_spread_override is not None
+        and _number(credit_spread_override, "credit_spread_override") < 0
+    ):
+        raise ValueError("credit_spread_override cannot be negative.")
     latest = company.latest_period
     inc = latest.income_statement
     bs = latest.balance_sheet
     mkt = company.market_inputs
 
-    if mkt.current_share_price <= 0:
-        raise ValueError("current_share_price must be strictly positive.")
-    if mkt.diluted_shares_millions <= 0:
-        raise ValueError("diluted_shares_millions must be strictly positive.")
-
     if tax_rate_override is not None:
-        effective_tax_rate = float(tax_rate_override)
+        effective_tax_rate = _number(tax_rate_override, "tax_rate_override")
     else:
         if inc.ebt <= 0:
             raise ValueError(
@@ -420,25 +505,24 @@ def compute_wacc(
         effective_tax_rate = inc.income_tax_expense / inc.ebt
 
     if not (0.0 <= effective_tax_rate < 1.0):
-        raise ValueError(
-            f"Derived effective_tax_rate must be in [0, 1), got {effective_tax_rate}."
-        )
+        raise ValueError(f"Derived effective_tax_rate must be in [0, 1), got {effective_tax_rate}.")
 
     market_equity_m = mkt.current_share_price * mkt.diluted_shares_millions
-    total_debt_m = bs.total_debt
-    if total_debt_m < 0:
-        raise ValueError(f"total_debt cannot be negative, got {total_debt_m}.")
-
-    total_capital_m = market_equity_m + total_debt_m
+    if _number(market_equity_m, "market equity") <= 0:
+        raise ValueError("Market equity must be positive.")
+    total_debt_m = mkt.market_debt_millions
+    if total_debt_m is None:
+        total_debt_m = bs.total_debt
+        if total_debt_m:
+            logging.warning("No market debt supplied. Assuming debt trades at book value.")
+    total_capital_m = _number(market_equity_m + total_debt_m, "total capital")
     equity_weight = market_equity_m / total_capital_m
     debt_weight = total_debt_m / total_capital_m
     debt_to_equity = total_debt_m / market_equity_m
 
     erp = mkt.expected_market_return - mkt.risk_free_rate
     if erp <= 0:
-        raise ValueError(
-            f"Equity risk premium (E[Rm] - Rf) must be positive, got {erp:.6f}."
-        )
+        raise ValueError(f"Equity risk premium (E[Rm] - Rf) must be positive, got {erp:.6f}.")
 
     beta_l = lever_beta(mkt.unlevered_asset_beta, effective_tax_rate, debt_to_equity)
     cost_of_equity = mkt.risk_free_rate + beta_l * erp
@@ -458,27 +542,27 @@ def compute_wacc(
             icr = inc.ebit / inc.interest_expense
 
         if credit_spread_override is not None:
-            spread_val = float(credit_spread_override)
-            if spread_val < 0:
-                raise ValueError(
-                    f"credit_spread_override cannot be negative, got {spread_val}."
-                )
             rating = "Override"
-            credit_spread = spread_val
+            credit_spread = credit_spread_override
+        elif inc.interest_expense == 0:
+            rating, credit_spread = _ICR_SPREAD_TABLE[0][1:]
         else:
             rating, credit_spread = estimate_credit_spread_from_icr(icr)
 
         if len(company.historical_statements) >= 2:
             prior_debt = company.historical_statements[-2].balance_sheet.total_debt
-            avg_debt = 0.5 * (prior_debt + total_debt_m)
+            avg_debt = 0.5 * (prior_debt + bs.total_debt)
         else:
-            avg_debt = total_debt_m
+            avg_debt = bs.total_debt
         implied_hist_kd = inc.interest_expense / avg_debt if avg_debt > 0 else 0.0
 
         pre_tax_kd = mkt.risk_free_rate + credit_spread
         after_tax_kd = pre_tax_kd * (1.0 - effective_tax_rate)
         wacc = equity_weight * cost_of_equity + debt_weight * after_tax_kd
 
+    if _number(wacc, "WACC") <= 0:
+        raise ValueError("WACC must be strictly positive.")
+    _number(implied_hist_kd, "historical debt cost")
     return WaccBreakdown(
         market_equity_m=market_equity_m,
         total_debt_m=total_debt_m,
@@ -511,21 +595,19 @@ def run_dcf_valuation(
     tax_rate: float | None = None,
 ) -> DcfValuationResult:
     """Run an Unlevered Free Cash Flow (UFCF) DCF with Gordon Growth Terminal Value."""
-    _validate_forecast_assumptions(company.forecast_assumptions)
+    _validate_company(company)
 
     mkt = company.market_inputs
-    if mkt.current_share_price <= 0:
-        raise ValueError("current_share_price must be strictly positive.")
-    if mkt.diluted_shares_millions <= 0:
-        raise ValueError("diluted_shares_millions must be strictly positive.")
 
     if wacc is None or tax_rate is None:
         wacc_info = compute_wacc(company, tax_rate_override=tax_rate)
-        wacc_used = wacc_info.wacc if wacc is None else float(wacc)
-        tax_used = wacc_info.effective_tax_rate if tax_rate is None else float(tax_rate)
+        wacc_used = wacc_info.wacc if wacc is None else _number(wacc, "WACC")
+        tax_used = (
+            wacc_info.effective_tax_rate if tax_rate is None else _number(tax_rate, "tax_rate")
+        )
     else:
-        wacc_used = float(wacc)
-        tax_used = float(tax_rate)
+        wacc_used = _number(wacc, "WACC")
+        tax_used = _number(tax_rate, "tax_rate")
 
     if not (0.0 <= tax_used < 1.0):
         raise ValueError(f"tax_rate must be in [0, 1), got {tax_used}.")
@@ -533,8 +615,10 @@ def run_dcf_valuation(
     g = (
         company.forecast_assumptions.terminal_growth_rate
         if terminal_growth_rate is None
-        else float(terminal_growth_rate)
+        else _number(terminal_growth_rate, "terminal_growth_rate")
     )
+    if g <= -1:
+        raise ValueError("terminal_growth_rate must exceed -100%.")
     if wacc_used <= 0:
         raise ValueError(f"WACC must be strictly positive, got {wacc_used:.6f}.")
     if wacc_used <= g:
@@ -559,7 +643,21 @@ def run_dcf_valuation(
         ending_nwc = revenue * fa.nwc_pct_of_revenue[idx - 1]
         change_in_nwc = ending_nwc - prev_nwc
         ufcf = nopat + da - capex - change_in_nwc
-        discount_factor = 1.0 / ((1.0 + wacc_used) ** idx)
+        for value in (
+            revenue,
+            ebit,
+            taxes_on_ebit,
+            nopat,
+            da,
+            capex,
+            ending_nwc,
+            change_in_nwc,
+            ufcf,
+        ):
+            _number(value, f"{period} projection")
+        discount_factor = (1.0 + wacc_used) ** (-idx)
+        if discount_factor == 0:
+            raise ValueError(f"{period} discount factor underflow.")
         pv_ufcf = ufcf * discount_factor
 
         projected.append(
@@ -583,10 +681,9 @@ def run_dcf_valuation(
         prev_revenue = revenue
         prev_nwc = ending_nwc
 
-    n_years = len(projected)
     terminal_year_ufcf = projected[-1].ufcf
     terminal_value = terminal_year_ufcf * (1.0 + g) / (wacc_used - g)
-    pv_terminal_value = terminal_value / ((1.0 + wacc_used) ** n_years)
+    pv_terminal_value = terminal_value * projected[-1].discount_factor
 
     enterprise_value = pv_explicit_sum + pv_terminal_value
     tv_share = pv_terminal_value / enterprise_value if enterprise_value != 0 else 0.0
@@ -598,6 +695,17 @@ def run_dcf_valuation(
     implied_share_price = equity_value_m / mkt.diluted_shares_millions
     upside_pct = (implied_share_price / mkt.current_share_price) - 1.0
 
+    for value in (
+        pv_explicit_sum,
+        terminal_value,
+        pv_terminal_value,
+        enterprise_value,
+        tv_share,
+        equity_value_m,
+        implied_share_price,
+        upside_pct,
+    ):
+        _number(value, "DCF result")
     return DcfValuationResult(
         wacc_used=wacc_used,
         terminal_growth_rate=g,
@@ -628,28 +736,31 @@ def run_sensitivity_grid(
     growth_deltas: Sequence[float] = (-0.010, -0.005, 0.0, 0.005, 0.010),
 ) -> SensitivityGridResult:
     """Evaluate a 2D WACC x terminal growth rate sensitivity grid."""
+    _validate_company(company)
     if wacc_breakdown is None:
         wacc_breakdown = compute_wacc(company)
-
-    base_wacc = wacc_breakdown.wacc
+    if not isinstance(wacc_breakdown, WaccBreakdown):
+        raise ValueError("Expected WaccBreakdown.")
+    base_wacc = _number(wacc_breakdown.wacc, "WACC")
     base_g = company.forecast_assumptions.terminal_growth_rate
-    tax_rate = wacc_breakdown.effective_tax_rate
+    tax_rate = _number(wacc_breakdown.effective_tax_rate, "effective_tax_rate")
 
-    sorted_w_deltas = tuple(sorted(float(d) for d in wacc_deltas))
-    sorted_g_deltas = tuple(sorted(float(d) for d in growth_deltas))
-    if not sorted_w_deltas or not sorted_g_deltas:
-        raise ValueError("wacc_deltas and growth_deltas must both be non-empty.")
+    def axis(values, name):
+        if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):
+            raise ValueError(f"{name} must be a sequence.")
+        result = tuple(sorted(_number(v, name) for v in values))
+        if not result or len(set(result)) != len(result) or 0 not in result:
+            raise ValueError(f"{name} must contain unique offsets including zero.")
+        return result
 
-    max_w_delta = sorted_w_deltas[-1]
-    min_w_delta = sorted_w_deltas[0]
-    max_g_delta = sorted_g_deltas[-1]
-    min_g_delta = sorted_g_deltas[0]
-
+    sorted_w_deltas = axis(wacc_deltas, "wacc_deltas")
+    sorted_g_deltas = axis(growth_deltas, "growth_deltas")
     wacc_values = tuple(base_wacc + d for d in sorted_w_deltas)
     growth_values = tuple(base_g + d for d in sorted_g_deltas)
 
     cells: list[SensitivityCell] = []
-    tagged: dict[str, SensitivityCell] = {}
+    if len(set(wacc_values)) != len(wacc_values) or len(set(growth_values)) != len(growth_values):
+        raise ValueError("Sensitivity offsets collapse to identical rates.")
 
     for dw in sorted_w_deltas:
         for dg in sorted_g_deltas:
@@ -664,26 +775,6 @@ def run_sensitivity_grid(
 
             dw_bps = round(dw * 10_000.0, 2)
             dg_bps = round(dg * 10_000.0, 2)
-            tag = "GRID_CELL"
-            if math.isclose(dw, 0.0, abs_tol=1e-12) and math.isclose(dg, 0.0, abs_tol=1e-12):
-                tag = "BASE_CASE"
-            elif math.isclose(dw, max_w_delta, abs_tol=1e-12) and math.isclose(
-                dg, min_g_delta, abs_tol=1e-12
-            ):
-                tag = "FULL_BEAR"
-            elif math.isclose(dw, min_w_delta, abs_tol=1e-12) and math.isclose(
-                dg, max_g_delta, abs_tol=1e-12
-            ):
-                tag = "FULL_BULL"
-            elif math.isclose(dw, 0.005, abs_tol=1e-12) and math.isclose(
-                dg, -0.005, abs_tol=1e-12
-            ):
-                tag = "CORE_BEAR"
-            elif math.isclose(dw, -0.005, abs_tol=1e-12) and math.isclose(
-                dg, 0.005, abs_tol=1e-12
-            ):
-                tag = "CORE_BULL"
-
             cell = SensitivityCell(
                 wacc=w_val,
                 terminal_growth_rate=g_val,
@@ -694,17 +785,37 @@ def run_sensitivity_grid(
                 implied_share_price=res.implied_share_price,
                 upside_pct=res.upside_pct,
                 terminal_value_share_of_ev=res.terminal_value_share_of_ev,
-                scenario_tag=tag,
+                scenario_tag="GRID_CELL",
             )
             cells.append(cell)
-            if tag != "GRID_CELL":
-                tagged[tag] = cell
 
-    base_case = tagged.get("BASE_CASE") or cells[len(cells) // 2]
-    full_bear = tagged.get("FULL_BEAR") or min(cells, key=lambda c: c.implied_share_price)
-    full_bull = tagged.get("FULL_BULL") or max(cells, key=lambda c: c.implied_share_price)
-    core_bear = tagged.get("CORE_BEAR", full_bear)
-    core_bull = tagged.get("CORE_BULL", full_bull)
+    # Rank actual prices. Negative cash flows can reverse the usual corner ordering.
+    core = [
+        i
+        for i, c in enumerate(cells)
+        if abs(c.wacc - base_wacc) <= 0.005 + 1e-12
+        and abs(c.terminal_growth_rate - base_g) <= 0.005 + 1e-12
+    ]
+
+    def price(i):
+        return cells[i].implied_share_price
+
+    indices = range(len(cells))
+    base_index = wacc_values.index(base_wacc) * len(growth_values) + growth_values.index(base_g)
+    tags = {
+        min(core, key=price): "CORE_BEAR",
+        max(core, key=price): "CORE_BULL",
+        min(indices, key=price): "FULL_BEAR",
+        max(indices, key=price): "FULL_BULL",
+        base_index: "BASE_CASE",
+    }
+    for index, tag in tags.items():
+        cells[index] = replace(cells[index], scenario_tag=tag)
+    base_case = cells[base_index]
+    full_bear, full_bull = min(cells, key=lambda c: c.implied_share_price), max(
+        cells, key=lambda c: c.implied_share_price
+    )
+    core_bear, core_bull = cells[min(core, key=price)], cells[max(core, key=price)]
 
     return SensitivityGridResult(
         wacc_values=wacc_values,
@@ -725,13 +836,50 @@ def build_valuation_memo(
     sensitivity: SensitivityGridResult,
 ) -> str:
     """Build a concise Markdown investment valuation memo."""
+    _validate_company(company)
+    if (
+        not isinstance(wacc_breakdown, WaccBreakdown)
+        or not isinstance(base_dcf, DcfValuationResult)
+        or not isinstance(sensitivity, SensitivityGridResult)
+    ):
+        raise ValueError("Expected WACC, DCF and sensitivity results.")
     w = wacc_breakdown
     d = base_dcf
+    if (
+        not d.projected_years
+        or not sensitivity.cells
+        or d.wacc_used != w.wacc
+        or d.effective_tax_rate != w.effective_tax_rate
+        or sensitivity.base_case.implied_share_price != d.implied_share_price
+    ):
+        raise ValueError("Memo requires matching base-case inputs.")
+    if {(c.wacc, c.terminal_growth_rate) for c in sensitivity.cells} != {
+        (r, g) for r in sensitivity.wacc_values for g in sensitivity.growth_values
+    }:
+        raise ValueError("Incomplete sensitivity grid.")
+    latest = company.latest_period.period
+    first, last = d.projected_years[0].period, d.projected_years[-1].period
+    debt_source = (
+        "Synthetic debt market value"
+        if company.market_inputs.market_debt_millions is not None
+        else "Book value used as a market proxy"
+    )
     core_bear = sensitivity.core_bear
     core_bull = sensitivity.core_bull
     full_bear = sensitivity.full_bear
     full_bull = sensitivity.full_bull
 
+    tax_source = (
+        f"Income Tax Expense / EBT ({latest} IS)"
+        if company.latest_period.income_statement.ebt > 0
+        and w.effective_tax_rate
+        == company.latest_period.income_statement.income_tax_expense
+        / company.latest_period.income_statement.ebt
+        else "Tax rate override"
+    )
+    spread_source = (
+        "Spread override" if w.synthetic_credit_rating == "Override" else "ICR lookup table"
+    )
     if core_bear.implied_share_price > d.current_share_price:
         stance = "Undervalued (Base and Core Bear range above current price)"
     elif core_bull.implied_share_price < d.current_share_price:
@@ -744,7 +892,7 @@ def build_valuation_memo(
         stance = "Fairly Valued (trading within core DCF range)"
 
     icr_display = (
-        "∞ (Debt-Free)"
+        ("∞ (Debt-Free)" if not w.total_debt_m else "No interest expense")
         if math.isinf(w.interest_coverage_ratio)
         else f"{w.interest_coverage_ratio:.2f}x"
     )
@@ -752,10 +900,10 @@ def build_valuation_memo(
     lines = [
         f"# Valuation Memo — {company.company_name} ({company.ticker})",
         "",
-        f"**Valuation Date:** {company.valuation_date}  ",
-        f"**Sector:** {company.sector}  ",
-        f"**Currency / Units:** {company.currency} (in millions, except per-share data)  ",
-        f"**Data Source:** `{company.data_type}` — **100% synthetic financial statements**",
+        f"- **Valuation Date:** {company.valuation_date}  ",
+        f"- **Sector:** {company.sector}  ",
+        f"- **Currency / Units:** {company.currency} (in millions, except per-share data)  ",
+        f"- **Data Source:** `{company.data_type}` — **100% synthetic financial statements**",
         "",
         "> **Disclosure:** All financial statements, market prices, share counts, and "
         "forecast assumptions in this memo are 100% synthetic sample data generated "
@@ -769,10 +917,10 @@ def build_valuation_memo(
         f"({d.upside_pct * 100:+.1f}% vs. current price)",
         f"- **Base-Case Enterprise Value:** ${d.enterprise_value_m:,.2f}M "
         f"(Equity Value: ${d.equity_value_m:,.2f}M; Net Debt: ${d.net_debt_m:,.2f}M)",
-        f"- **Core Valuation Range (±50 bps WACC / ±50 bps g):** "
+        f"- **Core Valuation Range (grid points within ±50 bps):** "
         f"**${core_bear.implied_share_price:,.2f} – ${core_bull.implied_share_price:,.2f}/share** "
         f"(EV: ${core_bear.enterprise_value_m:,.1f}M – ${core_bull.enterprise_value_m:,.1f}M)",
-        f"- **Full Sensitivity Range (±100 bps WACC / ±100 bps g):** "
+        f"- **Full Sensitivity Range (all grid points):** "
         f"**${full_bear.implied_share_price:,.2f} – ${full_bull.implied_share_price:,.2f}/share** "
         f"(EV: ${full_bear.enterprise_value_m:,.1f}M – ${full_bull.enterprise_value_m:,.1f}M)",
         f"- **Implied Assessment:** {stance}",
@@ -813,8 +961,7 @@ def build_valuation_memo(
         + " |",
         "| Cash & Equivalents | "
         + " | ".join(
-            f"{p.balance_sheet.cash_and_equivalents:,.2f}"
-            for p in company.historical_statements
+            f"{p.balance_sheet.cash_and_equivalents:,.2f}" for p in company.historical_statements
         )
         + " |",
         "| Total Debt | "
@@ -823,20 +970,18 @@ def build_valuation_memo(
         "",
         "## 3. WACC Built from Scratch",
         "",
-        "WACC is derived directly from market observables and the FY2025 statements "
-        "(no hardcoded or pre-built discount rate):",
+        f"WACC uses synthetic market inputs and the {latest} statements. Cash flows are discounted at year-end.",
         "",
         "| Component | Value | Derivation |",
         "|---|---:|---|",
         f"| Market Value of Equity ($E$) | ${w.market_equity_m:,.2f}M | "
         f"${d.current_share_price:,.2f} × {d.diluted_shares_m:,.2f}M shares |",
-        f"| Total Debt ($D$) | ${w.total_debt_m:,.2f}M | Short-term + long-term debt (FY2025 BS) |",
+        f"| Total Debt ($D$) | ${w.total_debt_m:,.2f}M | {debt_source} |",
         f"| Total Capital ($D + E$) | ${w.total_capital_m:,.2f}M | Market equity + debt |",
         f"| Capital Structure Weights ($w_e / w_d$) | "
         f"{w.equity_weight * 100:.2f}% / {w.debt_weight * 100:.2f}% | "
         f"$D/E = {w.debt_to_equity * 100:.2f}\\%$ |",
-        f"| Effective Tax Rate ($\\tau$) | {w.effective_tax_rate * 100:.2f}% | "
-        "Income Tax Expense / EBT (FY2025 IS) |",
+        f"| Effective Tax Rate ($\\tau$) | {w.effective_tax_rate * 100:.2f}% | " f"{tax_source} |",
         f"| Risk-Free Rate ($r_f$) | {w.risk_free_rate * 100:.2f}% | Input 10Y benchmark yield |",
         f"| Equity Risk Premium ($ERP$) | {w.equity_risk_premium * 100:.2f}% | "
         f"$E[R_m]$ ({w.expected_market_return * 100:.2f}%) − $r_f$ ({w.risk_free_rate * 100:.2f}%) |",
@@ -845,17 +990,16 @@ def build_valuation_memo(
         "Hamada: $\\beta_U [1 + (1 - \\tau) D/E]$ |",
         f"| **Cost of Equity ($k_e$)** | **{w.cost_of_equity * 100:.2f}%** | "
         "CAPM: $r_f + \\beta_L \\cdot ERP$ |",
-        f"| Interest Coverage Ratio ($ICR$) | {icr_display} | FY2025 EBIT / Interest Expense |",
+        f"| Interest Coverage Ratio ($ICR$) | {icr_display} | {latest} EBIT / Interest Expense |",
         f"| Synthetic Credit Rating / Spread | {w.synthetic_credit_rating} / "
-        f"{w.credit_spread * 10000:.0f} bps | ICR lookup table |",
+        f"{w.credit_spread * 10000:.0f} bps | {spread_source} |",
         f"| Pre-Tax Cost of Debt ($k_d$) | {w.pre_tax_cost_of_debt * 100:.2f}% | "
         f"$r_f + \\text{{spread}}$ (implied hist. coupon: {w.implied_historical_debt_cost * 100:.2f}%) |",
         f"| **After-Tax Cost of Debt** | **{w.after_tax_cost_of_debt * 100:.2f}%** | "
         "$k_d (1 - \\tau)$ |",
-        f"| **WACC** | **{w.wacc * 100:.2f}%** | "
-        "$w_e k_e + w_d k_d (1 - \\tau)$ |",
+        f"| **WACC** | **{w.wacc * 100:.2f}%** | " "$w_e k_e + w_d k_d (1 - \\tau)$ |",
         "",
-        "## 4. 5-Year Unlevered Free Cash Flow (UFCF) Projection",
+        f"## 4. {len(d.projected_years)}-Year Unlevered Free Cash Flow (UFCF) Projection",
         "",
         "| Metric ($M) | " + " | ".join(y.period for y in d.projected_years) + " |",
         "|---|" + "|".join("---:" for _ in d.projected_years) + "|",
@@ -879,14 +1023,14 @@ def build_valuation_memo(
         "",
         "| Line Item | Value | Notes |",
         "|---|---:|---|",
-        f"| PV of Explicit UFCF (FY2026E–FY2030E) | ${d.pv_explicit_ufcf_m:,.2f}M | "
+        f"| PV of Explicit UFCF ({first}–{last}) | ${d.pv_explicit_ufcf_m:,.2f}M | "
         f"{(1.0 - d.terminal_value_share_of_ev) * 100:.1f}% of EV |",
-        f"| Terminal Value (Undiscounted, FY2030E) | ${d.terminal_value_undiscounted_m:,.2f}M | "
+        f"| Terminal Value (Undiscounted, {last}) | ${d.terminal_value_undiscounted_m:,.2f}M | "
         f"Gordon Growth ($g = {d.terminal_growth_rate * 100:.2f}\\%$) |",
         f"| PV of Terminal Value | ${d.pv_terminal_value_m:,.2f}M | "
         f"{d.terminal_value_share_of_ev * 100:.1f}% of EV |",
         f"| **Enterprise Value (EV)** | **${d.enterprise_value_m:,.2f}M** | Sum of PV components |",
-        f"| (+) Cash & Equivalents | ${d.cash_m:,.2f}M | FY2025 Balance Sheet |",
+        f"| (+) Cash & Equivalents | ${d.cash_m:,.2f}M | {latest} Balance Sheet |",
         f"| (−) Total Debt | (${d.total_debt_m:,.2f}M) | Short-term + long-term debt |",
         f"| **Implied Equity Value** | **${d.equity_value_m:,.2f}M** | EV + Cash − Debt |",
         f"| Diluted Shares | {d.diluted_shares_m:,.2f}M | Market inputs |",
@@ -901,9 +1045,7 @@ def build_valuation_memo(
         "|---|" + "|".join("---:" for _ in sensitivity.growth_values) + "|",
     ]
 
-    lookup = {
-        (cell.wacc, cell.terminal_growth_rate): cell for cell in sensitivity.cells
-    }
+    lookup = {(cell.wacc, cell.terminal_growth_rate): cell for cell in sensitivity.cells}
     for w_val in sensitivity.wacc_values:
         row_cells = []
         for g_val in sensitivity.growth_values:
@@ -922,14 +1064,11 @@ def build_valuation_memo(
             f"- **Terminal Value Concentration:** The terminal value represents "
             f"**{d.terminal_value_share_of_ev * 100:.1f}%** of base-case Enterprise Value. "
             "Small shifts in long-run growth or discount rates move the implied price meaningfully.",
-            "- **Capital Structure & Beta Assumptions:** WACC uses the current market D/E "
-            "weight and a static sector unlevered beta rather than a changing future debt schedule.",
-            "- **Macro & Rate Sensitivity:** A +100 bps rise in WACC lowers implied equity value "
-            "sharply; conversely, sustained margin expansion above 20.0% EBIT would lift cash flows.",
-            "- **No Real-Company Reliance:** Because inputs are synthetic, this output validates "
-            "the valuation methodology rather than supporting any live trading decision.",
+            "- **Capital structure** uses fixed financing weights and a constant sector beta.",
+            "- **Operating risk** includes changes in margins, reinvestment and working capital.",
+            "- **Synthetic data** limits this exercise to illustrating the valuation method.",
             "",
         ]
     )
 
-    return "\n".join(lines)
+    return "\n".join(line.rstrip() for line in lines)

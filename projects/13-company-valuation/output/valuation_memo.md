@@ -1,9 +1,9 @@
 # Valuation Memo — Apex Precision Manufacturing Corp. (APXM)
 
-**Valuation Date:** 2025-12-31  
-**Sector:** Industrial Equipment & Precision Components  
-**Currency / Units:** USD (in millions, except per-share data)  
-**Data Source:** `SYNTHETIC_SAMPLE` — **100% synthetic financial statements**
+- **Valuation Date:** 2025-12-31
+- **Sector:** Industrial Equipment & Precision Components
+- **Currency / Units:** USD (in millions, except per-share data)
+- **Data Source:** `SYNTHETIC_SAMPLE` — **100% synthetic financial statements**
 
 > **Disclosure:** All financial statements, market prices, share counts, and forecast assumptions in this memo are 100% synthetic sample data generated for educational modeling. This is not investment advice.
 
@@ -12,8 +12,8 @@
 - **Current Share Price (synthetic):** $56.00 (Market Cap: $2,800.00M on 50.00M diluted shares)
 - **Base-Case Implied Value:** **$61.30/share** (+9.5% vs. current price)
 - **Base-Case Enterprise Value:** $3,314.43M (Equity Value: $3,064.93M; Net Debt: $249.50M)
-- **Core Valuation Range (±50 bps WACC / ±50 bps g):** **$53.33 – $72.08/share** (EV: $2,916.1M – $3,853.6M)
-- **Full Sensitivity Range (±100 bps WACC / ±100 bps g):** **$47.20 – $87.51/share** (EV: $2,609.5M – $4,625.1M)
+- **Core Valuation Range (grid points within ±50 bps):** **$53.33 – $72.08/share** (EV: $2,916.1M – $3,853.6M)
+- **Full Sensitivity Range (all grid points):** **$47.20 – $87.51/share** (EV: $2,609.5M – $4,625.1M)
 - **Implied Assessment:** Fairly Valued (trading within core DCF range)
 
 ## 2. Historical Financial Performance (Synthetic)
@@ -33,12 +33,12 @@
 
 ## 3. WACC Built from Scratch
 
-WACC is derived directly from market observables and the FY2025 statements (no hardcoded or pre-built discount rate):
+WACC uses synthetic market inputs and the FY2025 statements. Cash flows are discounted at year-end.
 
 | Component | Value | Derivation |
 |---|---:|---|
 | Market Value of Equity ($E$) | $2,800.00M | $56.00 × 50.00M shares |
-| Total Debt ($D$) | $440.00M | Short-term + long-term debt (FY2025 BS) |
+| Total Debt ($D$) | $440.00M | Synthetic debt market value |
 | Total Capital ($D + E$) | $3,240.00M | Market equity + debt |
 | Capital Structure Weights ($w_e / w_d$) | 86.42% / 13.58% | $D/E = 15.71\%$ |
 | Effective Tax Rate ($\tau$) | 24.00% | Income Tax Expense / EBT (FY2025 IS) |
@@ -93,6 +93,6 @@ WACC is derived directly from market observables and the FY2025 statements (no h
 ## 7. Key Risks & Model Limitations
 
 - **Terminal Value Concentration:** The terminal value represents **75.3%** of base-case Enterprise Value. Small shifts in long-run growth or discount rates move the implied price meaningfully.
-- **Capital Structure & Beta Assumptions:** WACC uses the current market D/E weight and a static sector unlevered beta rather than a changing future debt schedule.
-- **Macro & Rate Sensitivity:** A +100 bps rise in WACC lowers implied equity value sharply; conversely, sustained margin expansion above 20.0% EBIT would lift cash flows.
-- **No Real-Company Reliance:** Because inputs are synthetic, this output validates the valuation methodology rather than supporting any live trading decision.
+- **Capital structure** uses fixed financing weights and a constant sector beta.
+- **Operating risk** includes changes in margins, reinvestment and working capital.
+- **Synthetic data** limits this exercise to illustrating the valuation method.

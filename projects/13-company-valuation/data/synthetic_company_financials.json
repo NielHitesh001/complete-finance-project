@@ -119,6 +119,7 @@
   ],
   "market_and_wacc_inputs": {
     "current_share_price": 56.00,
+    "market_debt_millions": 440.00,
     "diluted_shares_millions": 50.00,
     "risk_free_rate": 0.0425,
     "expected_market_return": 0.0975,

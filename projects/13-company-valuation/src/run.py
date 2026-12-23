@@ -11,11 +11,12 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import logging
 from pathlib import Path
 from typing import Mapping, Sequence
 
-try:
-    from src.valuation_model import (
+if __package__:
+    from .valuation_model import (
         DEFAULT_DATA_PATH,
         CompanyFinancials,
         DcfValuationResult,
@@ -27,7 +28,7 @@ try:
         run_dcf_valuation,
         run_sensitivity_grid,
     )
-except ModuleNotFoundError:
+else:
     from valuation_model import (
         DEFAULT_DATA_PATH,
         CompanyFinancials,
@@ -73,8 +74,12 @@ def _print_report(
         else f"{wacc.interest_coverage_ratio:.2f}x"
     )
     print("\n[1] WACC Built From Scratch")
-    print(f"  Market Equity (E):       ${wacc.market_equity_m:>10,.2f}M  (weight {wacc.equity_weight * 100:5.2f}%)")
-    print(f"  Total Debt (D):          ${wacc.total_debt_m:>10,.2f}M  (weight {wacc.debt_weight * 100:5.2f}%)")
+    print(
+        f"  Market Equity (E):       ${wacc.market_equity_m:>10,.2f}M  (weight {wacc.equity_weight * 100:5.2f}%)"
+    )
+    print(
+        f"  Total Debt (D):          ${wacc.total_debt_m:>10,.2f}M  (weight {wacc.debt_weight * 100:5.2f}%)"
+    )
     print(f"  Effective Tax Rate:       {wacc.effective_tax_rate * 100:>9.2f}%  (Income Tax / EBT)")
     print(
         f"  Beta (Unlev -> Lev):      {wacc.unlevered_beta:>5.3f} -> {wacc.levered_beta:.3f}"
@@ -95,7 +100,7 @@ def _print_report(
     )
     print(f"  --> WACC:                 {wacc.wacc * 100:>9.2f}%")
 
-    print("\n[2] 5-Year UFCF Projection ($M)")
+    print(f"\n[2] {len(dcf.projected_years)}-Year UFCF Projection ($M)")
     header = (
         f"  {'PERIOD':<8} {'REVENUE':>10} {'EBIT':>9} {'NOPAT':>9} "
         f"{'D&A':>7} {'CAPEX':>7} {'dNWC':>7} {'UFCF':>9} {'DF':>7} {'PV(UFCF)':>9}"
@@ -135,9 +140,7 @@ def _print_report(
     )
 
     print("\n[5] Sensitivity Grid — Implied Share Price ($/share)")
-    g_hdr = "  " + f"{'WACC \\ g':<10}" + "".join(
-        f"{g * 100:>9.2f}%" for g in grid.growth_values
-    )
+    g_hdr = "  " + f"{'WACC \\ g':<10}" + "".join(f"{g * 100:>9.2f}%" for g in grid.growth_values)
     print(g_hdr)
     print("  " + "-" * (len(g_hdr) - 2))
     lookup = {(c.wacc, c.terminal_growth_rate): c for c in grid.cells}
@@ -169,8 +172,9 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args: argparse.Namespace) -> None:
+    if not args.input.strip() or not args.output_dir.strip():
+        raise ValueError("Input and output paths must be nonempty.")
     company = load_company_financials(args.input)
     wacc = compute_wacc(company)
     base_dcf = run_dcf_valuation(
@@ -178,6 +182,12 @@ def main() -> None:
         wacc=wacc.wacc,
         terminal_growth_rate=company.forecast_assumptions.terminal_growth_rate,
         tax_rate=wacc.effective_tax_rate,
+    )
+    logging.info(
+        "%s WACC %.6f, terminal growth %.6f",
+        company.ticker,
+        wacc.wacc,
+        base_dcf.terminal_growth_rate,
     )
     grid = run_sensitivity_grid(company, wacc_breakdown=wacc)
 
@@ -228,6 +238,18 @@ def main() -> None:
     print(f"\nOutputs written:")
     print(f"  - {range_csv_path}")
     print(f"  - {memo_md_path}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting synthetic valuation from %s to %s", args.input, args.output_dir)
+    try:
+        _run(args)
+    except (ValueError, OSError, ArithmeticError, csv.Error) as exc:
+        logging.error("Valuation failed for %s: %s", args.input, exc)
+        raise SystemExit(1) from None
+    logging.info("Valuation complete")
 
 
 if __name__ == "__main__":

@@ -34,8 +34,7 @@ shareholders and lenders together demand to finance the company. We build every
 piece from first principles instead of plugging in a pre-made number:
 
 1. **Market weights (`w_e`, `w_d`):** Value equity at today's market cap
-   (`share price × diluted shares`) and add total debt (`short-term + long-term`
-   from the Balance Sheet). Divide each by total capital (`E + D`).
+   (`share price × diluted shares`) and add the synthetic market value of debt. Divide each by total capital (`E + D`).
 2. **Effective tax rate (`τ`):** Read directly from the latest Income Statement
    as `Income Tax Expense / EBT`.
 3. **Cost of equity (`k_e`) via CAPM + Hamada:**
@@ -64,8 +63,7 @@ Terminal Value (at Year 5) = UFCF_5 × (1 + g) / (WACC − g)
 ```
 
 **Why must `WACC > g`?** If the long-run growth rate `g` equaled or exceeded
-the discount rate `WACC`, the denominator would be zero or negative — implying
-the company grows faster than the economy forever and is worth infinity.
+the discount rate `WACC`, the denominator would be zero or negative — so the present value of the growing perpetuity does not converge.
 
 ## 4. Enterprise Value to Equity Value Bridge
 
@@ -93,3 +91,24 @@ run a **5×5 sensitivity grid** (`WACC ± 100 bps`, `g ± 100 bps`) and report:
 If the current price sits far below the Core Bear value, the stock looks cheap
 even under cautious assumptions; if it sits inside the range, valuation is
 roughly fair.
+
+## 6. Timing, signs and limitations
+
+The valuation starts at the latest fiscal year-end. Only historical results
+through that date enter the starting balances and WACC. Forecasts use
+assumed growth and margins. Each year's UFCF is divided by (1 + WACC)
+raised to its year number, starting at one. Terminal value uses the next
+year's cash flow and is discounted from the final forecast year-end.
+
+CapEx is a positive outlay. An increase in operating working capital uses
+cash. A decrease releases cash. The equity bridge subtracts contractual
+debt less cash. A net cash position therefore increases equity value.
+The model assumes cash is available to shareholders, fixed financing
+weights and a constant tax rate. The credit spreads are synthetic.
+
+An optional debt market quote affects both leverage and financing weights.
+The sample assumes debt trades at par. Historical borrowing cost still
+uses average balance-sheet principal. For custom sensitivity grids, each
+axis must include zero. The core range uses actual extrema within 50 basis
+points of both inputs. The full range uses all cells. A negative residual
+equity value indicates a funding shortfall, not a tradable negative price.

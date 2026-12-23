@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import math
+import json
+from dataclasses import replace
 import subprocess
 import sys
 from pathlib import Path
@@ -23,6 +25,7 @@ from valuation_model import (
     HistoricalPeriod,
     IncomeStatement,
     MarketInputs,
+    build_valuation_memo,
     compute_wacc,
     estimate_credit_spread_from_icr,
     lever_beta,
@@ -67,7 +70,7 @@ def _make_simple_company(
             accrued_operating_liabilities=20.0,
             short_term_debt=short_term_debt,
             long_term_debt=long_term_debt,
-            shareholders_equity=200.0,
+            shareholders_equity=cash + 350 - short_term_debt - long_term_debt,
         ),
         cash_flow_statement=CashFlowStatement(
             net_income=0.75 * (100.0 - interest_expense),
@@ -117,12 +120,8 @@ def test_synthetic_three_statement_accounting_identities() -> None:
         bs = p.balance_sheet
         cf = p.cash_flow_statement
 
-        assert inc.revenue - inc.cogs_ex_da - inc.sga_and_rd == pytest.approx(
-            inc.ebitda, abs=1e-9
-        )
-        assert inc.ebitda - inc.depreciation_and_amortization == pytest.approx(
-            inc.ebit, abs=1e-9
-        )
+        assert inc.revenue - inc.cogs_ex_da - inc.sga_and_rd == pytest.approx(inc.ebitda, abs=1e-9)
+        assert inc.ebitda - inc.depreciation_and_amortization == pytest.approx(inc.ebit, abs=1e-9)
         assert inc.ebit - inc.interest_expense == pytest.approx(inc.ebt, abs=1e-9)
         assert inc.ebt - inc.income_tax_expense == pytest.approx(inc.net_income, abs=1e-9)
         assert bs.total_assets == pytest.approx(bs.total_liabilities_and_equity, abs=1e-9)
@@ -130,22 +129,16 @@ def test_synthetic_three_statement_accounting_identities() -> None:
             cf.net_income + cf.depreciation_and_amortization - cf.change_in_nwc
         ) == pytest.approx(cf.cash_from_operations, abs=1e-9)
 
-    for prev, curr in zip(
-        company.historical_statements[:-1], company.historical_statements[1:]
-    ):
+    for prev, curr in zip(company.historical_statements[:-1], company.historical_statements[1:]):
         pbs, cbs, ccf = prev.balance_sheet, curr.balance_sheet, curr.cash_flow_statement
-        assert cbs.operating_nwc - pbs.operating_nwc == pytest.approx(
-            ccf.change_in_nwc, abs=1e-9
+        assert cbs.operating_nwc - pbs.operating_nwc == pytest.approx(ccf.change_in_nwc, abs=1e-9)
+        assert (pbs.net_ppe + ccf.capex - ccf.depreciation_and_amortization) == pytest.approx(
+            cbs.net_ppe, abs=1e-9
         )
-        assert (
-            pbs.net_ppe + ccf.capex - ccf.depreciation_and_amortization
-        ) == pytest.approx(cbs.net_ppe, abs=1e-9)
         assert (
             pbs.shareholders_equity + ccf.net_income - ccf.dividends_and_buybacks
         ) == pytest.approx(cbs.shareholders_equity, abs=1e-9)
-        assert pbs.total_debt + ccf.net_debt_issuance == pytest.approx(
-            cbs.total_debt, abs=1e-9
-        )
+        assert pbs.total_debt + ccf.net_debt_issuance == pytest.approx(cbs.total_debt, abs=1e-9)
         expected_cash = (
             pbs.cash_and_equivalents
             + ccf.cash_from_operations
@@ -277,9 +270,7 @@ def test_sensitivity_grid_monotonicity_and_range_ordering() -> None:
     grid = run_sensitivity_grid(company, wacc_breakdown=wacc)
 
     assert len(grid.cells) == 25
-    assert grid.base_case.implied_share_price == pytest.approx(
-        base.implied_share_price, abs=1e-9
-    )
+    assert grid.base_case.implied_share_price == pytest.approx(base.implied_share_price, abs=1e-9)
 
     lookup = {(c.wacc, c.terminal_growth_rate): c for c in grid.cells}
     # Higher WACC strictly decreases value for every fixed terminal growth rate.
@@ -327,3 +318,146 @@ def test_cli_runner_produces_required_outputs(tmp_path: Path) -> None:
     assert "SYNTHETIC_SAMPLE" in memo_text
     assert "WACC Built from Scratch" in memo_text
     assert "Enterprise Value to Equity Value Bridge" in memo_text
+
+
+def test_market_debt_weight_and_contractual_net_debt():
+    c = _make_simple_company()
+    c = replace(c, market_inputs=replace(c.market_inputs, market_debt_millions=160))
+    w = compute_wacc(c)
+    # E=800, D=160, beta=.8*(1+.75*.2)=.92, CAPM=9.52%, after-tax debt=3.75%.
+    assert w.debt_weight == pytest.approx(1 / 6)
+    assert w.levered_beta == pytest.approx(0.92)
+    assert w.cost_of_equity == pytest.approx(0.0952)
+    assert w.wacc == pytest.approx(0.08558333333333333, abs=1e-14)
+    assert w.implied_historical_debt_cost == pytest.approx(0.05)
+    assert run_dcf_valuation(c).net_debt_m == 150
+
+
+def test_one_year_grid_matches_hand_calculated_growing_perpetuity():
+    c = _make_simple_company()
+    # Revenue 500, EBIT 100, 25% tax, constant NWC of 50, D&A = capex.
+    # UFCF1 = 75. EV = 75/(w-g), share price = (EV - 150)/20.
+    c = replace(
+        c,
+        forecast_assumptions=ForecastAssumptions(
+            ("Y1",), (0,), (0.2,), (0.05,), (0.05,), (0.1,), 0.02
+        ),
+    )
+    w = compute_wacc(c)
+    assert w.wacc == pytest.approx(0.0851)
+    grid = run_sensitivity_grid(c, w, wacc_deltas=(-0.01, 0, 0.01), growth_deltas=(-0.01, 0, 0.01))
+    assert [x.implied_share_price for x in grid.cells] == pytest.approx(
+        [
+            50.103686636,
+            60.558076225,
+            75.648558758,
+            42.433422104,
+            50.103686636,
+            60.558076225,
+            36.565804935,
+            42.433422104,
+            50.103686636,
+        ],
+        abs=1e-8,
+    )
+    assert grid.core_bear == grid.base_case == grid.core_bull
+    d = run_dcf_valuation(c)
+    memo = build_valuation_memo(c, w, d, grid)
+    assert "1-Year" in memo and "FY2030E" not in memo and "Y1" in memo
+
+
+def test_working_capital_release_and_net_cash():
+    c = _make_simple_company(cash=225)
+    c = replace(
+        c, forecast_assumptions=replace(c.forecast_assumptions, nwc_pct_of_revenue=(0.08, 0.10))
+    )
+    result = run_dcf_valuation(c, wacc=0.1, tax_rate=0.25)
+    # NWC falls from 50 to 44. 82.5 + 27.5 - 33 + 6 = 83.
+    assert result.projected_years[0].change_in_nwc == pytest.approx(-6)
+    assert result.projected_years[0].ufcf == pytest.approx(83)
+    assert result.net_debt_m == -25
+    assert result.equity_value_m == pytest.approx(result.enterprise_value_m + 25)
+
+
+@pytest.mark.parametrize("bad", [True, None, "0.05", math.inf, math.nan, 10**400])
+def test_bad_numbers(bad):
+    with pytest.raises(ValueError):
+        lever_beta(bad, 0.25, 0.2)
+    with pytest.raises(ValueError):
+        unlever_beta(1, bad, 0.2)
+    with pytest.raises(ValueError):
+        estimate_credit_spread_from_icr(bad)
+    c = _make_simple_company()
+    with pytest.raises(ValueError):
+        compute_wacc(replace(c, market_inputs=replace(c.market_inputs, current_share_price=bad)))
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, "0.1", True])
+def test_nonfinite_or_wrong_type_overrides(bad):
+    c = _make_simple_company()
+    with pytest.raises(ValueError):
+        run_dcf_valuation(c, wacc=bad)
+    with pytest.raises(ValueError):
+        run_dcf_valuation(c, terminal_growth_rate=bad)
+    with pytest.raises(ValueError):
+        compute_wacc(c, credit_spread_override=bad)
+
+
+@pytest.mark.parametrize("axis", [[], [-0.01, 0.01], [0, 0], [0, math.nan], None])
+def test_grid_requires_unique_real_base(axis):
+    with pytest.raises(ValueError, match="wacc_deltas"):
+        run_sensitivity_grid(_make_simple_company(), wacc_deltas=axis)
+
+
+def test_zero_forecast_and_extreme_forecast():
+    c = _make_simple_company()
+    zeros = (0, 0)
+    flat = replace(
+        c,
+        forecast_assumptions=ForecastAssumptions(
+            ("Y1", "Y2"), zeros, zeros, zeros, zeros, (0.1, 0.1), 0
+        ),
+    )
+    assert run_dcf_valuation(flat).implied_share_price == -7.5
+    with pytest.raises(ValueError, match="projection"):
+        run_dcf_valuation(
+            replace(
+                c,
+                forecast_assumptions=replace(
+                    c.forecast_assumptions, revenue_growth_rates=(1e308, 0)
+                ),
+            )
+        )
+
+
+def test_inconsistent_history_and_synthetic_label_rejected():
+    c = load_company_financials()
+    last = c.latest_period
+    broken = replace(last, balance_sheet=replace(last.balance_sheet, cash_and_equivalents=1))
+    with pytest.raises(ValueError, match="balance sheet"):
+        compute_wacc(replace(c, historical_statements=(broken,)))
+    with pytest.raises(ValueError, match="SYNTHETIC"):
+        run_dcf_valuation(replace(c, data_type="REAL"))
+    with pytest.raises(ValueError, match="historical"):
+        run_dcf_valuation(replace(c, historical_statements=()))
+    with pytest.raises(ValueError, match="historical"):
+        compute_wacc(replace(c, historical_statements=c.historical_statements[::-1]))
+
+
+def test_malformed_cli_packet_does_not_write_outputs(tmp_path):
+    source = tmp_path / "bad.json"
+    source.write_text(json.dumps({"historical_statements": [{}]}))
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SRC_DIR / "run.py"),
+            "--input",
+            str(source),
+            "--output-dir",
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1 and "period" in result.stderr
+    assert "Traceback" not in result.stderr and not (tmp_path / "valuation_range.csv").exists()
