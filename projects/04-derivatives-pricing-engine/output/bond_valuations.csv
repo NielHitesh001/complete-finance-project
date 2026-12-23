@@ -1,0 +1,6 @@
+instrument_id,description,face_value,coupon_rate,maturity,payments_per_year,discount_basis,price,num_cash_flows
+BND-01,5Y 5.0% Semi-Annual Par,1000.0,0.05,5.0,2,flat 5.00%,1000.0,10
+BND-02,5Y 6.0% Semi-Annual Premium,1000.0,0.06,5.0,2,flat 4.50%,1066.4966,10
+BND-03,10Y 3.5% Semi-Annual Discount,1000.0,0.035,10.0,2,flat 5.00%,883.0813,20
+BND-04,3Y Semi-Annual Zero-Coupon,1000.0,0.0,3.0,2,flat 4.20%,882.7659,6
+BND-05,4Y 5.0% Annual Spot-Curve,1000.0,0.05,4.0,1,spot curve,1012.2588,4
