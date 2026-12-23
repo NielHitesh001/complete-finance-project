@@ -38,7 +38,19 @@ Default input: [`data/sample_payments.json`](data/sample_payments.json)
   payment instructions (6 settled, 7 rejected/failed). **No real personal or
   company payment records are used**, per the Data Source Policy.
 
-## Outputs
+Custom inputs must use synthetic data. Provide nonempty `accounts` and
+`payments` arrays following the sample. Use unquoted JSON numbers or
+decimal strings with at most two fractional digits. The CLI parses decimal
+numbers directly as Decimal. Python callers can supply integer major units,
+Decimal or strings. Floats are rejected. Amounts support up to 1,001 whole
+digits. Use a JSON boolean for `simulate_rail_failure`.
+
+Replay is sequential with no random draws. Missing timestamps become
+`SEQ-0001`, `SEQ-0002` and so on in instruction order. Account reads return
+immutable snapshots. Read the account again after settlement for its updated
+balance. Entry amounts and balances are available as Decimal or integer cents.
+
+## Output
 
 Running `python src/run.py` prints all three tables and writes:
 
@@ -52,6 +64,9 @@ Running `python src/run.py` prints all three tables and writes:
 ## How to Run
 
 ```bash
+python -m pip install -r requirements.txt
+python src/run.py --help
+
 # Run end-to-end simulation
 python src/run.py
 # Or as a module:

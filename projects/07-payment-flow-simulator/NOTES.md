@@ -16,7 +16,7 @@ never be created out of thin air or vanish halfway through a transfer.
 
 ## 2. Three Accounting Invariants That Catch Bugs Immediately
 
-After every settled payment, `verify_integrity()` checks:
+Before publishing a payment and during the final audit, the simulator checks each journal and replays balances from the start.
 
 1. **Trial balance:** `Total Ledger Debits == Total Ledger Credits`.
 2. **Account reconciliation:** for every account,
@@ -40,3 +40,26 @@ After every settled payment, `verify_integrity()` checks:
 - **All-or-nothing atomicity:** every validation check — plus any downstream
   rail failure — runs **before** committing either leg. Failed instructions
   produce zero ledger entries and go straight into the `failure_log`.
+
+## 4. Opening balances and settlement timing
+
+Each currency has a separate opening funding balance equal to the negative
+of the customer deposits created in that currency. For the sample, customer
+balances of $19,700 and an opening offset of −$19,700 sum to zero. The
+offset is fixed when accounts are created. It cannot fund transfers or hide
+a later imbalance. The settlement CSV shows only customer accounts.
+Use the per-currency audit for mixed currencies. Aggregate cent counts in
+the API are control totals and have no exchange-rate interpretation.
+
+The simulator processes instructions in array order. Only earlier settlements
+can fund the next payment. It builds two immutable entries and new account
+snapshots, then verifies all journals before publishing. A business rejection
+or simulated timeout consumes the payment ID and records the reason. A retry
+with that ID cannot settle. An internal audit exception stops processing
+before publication and leaves the instruction retryable.
+
+This is a single-threaded, in-memory simulator. Append-only history lasts for
+one run. CSVs are reports regenerated on replay. There is no durable storage,
+concurrent processing, real payment network or currency conversion. All
+currencies use two decimal places. Replaying the entire journal on each
+settlement favors independent checks over large-batch throughput.

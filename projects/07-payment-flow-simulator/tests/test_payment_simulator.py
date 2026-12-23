@@ -157,3 +157,176 @@ def test_sample_payments_batch_end_to_end() -> None:
     assert "DUPLICATE_PAYMENT" in sim.format_failure_table()
     assert "JRN-0001" in sim.format_ledger_table()
     assert "ACC-1001" in sim.format_settlement_table()
+
+
+def funded():
+    sim = PaymentFlowSimulator()
+    sim.create_account("A", "Alpha", "100.00")
+    sim.create_account("B", "Beta", "20.00")
+    return sim
+
+
+def test_hand_reconciled_balances_and_journals_per_currency():
+    sim = funded()
+    sim.create_account("C", "Gamma", "7.25", currency="EUR")
+    sim.create_account("D", "Delta", 0, currency="EUR")
+    sim.process_payment("1", "A", "B", "12.34")
+    sim.process_payment("2", "B", "A", "3.01")
+    sim.process_payment("3", "C", "D", "7.25", currency="EUR")
+    # A = 100 - 12.34 + 3.01, B = 20 + 12.34 - 3.01.
+    entries = sim.get_ledger()
+    assert [e.balance_after_cents for e in entries] == [8766, 3234, 2933, 9067, 0, 725]
+    assert [sim.get_account(k).balance_cents for k in "ABCD"] == [9067, 2933, 0, 725]
+    for i in range(0, 6, 2):
+        debit, credit = entries[i : i + 2]
+        assert debit.journal_id == credit.journal_id
+        assert (debit.entry_type, credit.entry_type) == ("DEBIT", "CREDIT")
+        assert -debit.amount_cents + credit.amount_cents == 0
+    audit = sim.verify_integrity()
+    assert audit["opening_offsets_cents"] == {"USD": -12000, "EUR": -725}
+    assert audit["net_by_currency_cents"] == {"USD": 0, "EUR": 0}
+    assert sim.get_settlement_report()[0]["net_change"] == "-9.33"
+
+
+def test_large_amounts_exact_even_with_low_decimal_precision():
+    from decimal import Decimal, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = 4
+        assert dollars_to_cents("1234567890123456789012345678.91") == 123456789012345678901234567891
+        sim = PaymentFlowSimulator()
+        sim.create_account("A", "Alpha", "9007199254740993.01")
+        sim.create_account("B", "Beta", 0)
+        sim.process_payment("1", "A", "B", Decimal(".01"))
+        debit, credit = sim.get_ledger()
+        assert debit.balance_after == Decimal("9007199254740993.00")
+        assert debit.to_csv_row()["balance_after"] == "9007199254740993.00"
+        assert credit.amount == Decimal(".01")
+        assert isinstance(credit.amount, Decimal)
+
+
+def test_precommit_error_leaves_no_partial_state_or_consumed_id(monkeypatch):
+    sim = funded()
+    sim.process_payment("first", "B", "A", 1)
+    before = sim.get_ledger(), sim.get_settlement_report()
+
+    def interrupt(accounts, ledger):
+        assert len(ledger) == 4 and accounts["A"].balance_cents == 10000
+        raise AssertionError("injected audit failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sim, "_verify", interrupt)
+        with pytest.raises(AssertionError, match="injected audit"):
+            sim.process_payment("second", "A", "B", 1)
+    assert (sim.get_ledger(), sim.get_settlement_report()) == before
+    assert sim.settled_count == 1
+    assert sim.process_payment("second", "A", "B", 1).journal_id == "JRN-0002"
+    assert [e.entry_id for e in sim.get_ledger()] == [1, 2, 3, 4]
+
+
+def test_append_only_snapshots_and_no_external_balance_edits():
+    from dataclasses import FrozenInstanceError
+
+    sim = funded()
+    sim.process_payment("1", "A", "B", 1)
+    snapshot = sim.get_ledger()
+    with pytest.raises(FrozenInstanceError):
+        snapshot[0].amount_cents = 0
+    with pytest.raises(FrozenInstanceError):
+        sim.get_account("A").balance_cents = 0
+    snapshot.clear()
+    sim.process_payment("2", "B", "A", 2)
+    assert [e.balance_after_cents for e in sim.get_ledger()] == [9900, 2100, 1900, 10100]
+
+
+def test_replay_deterministic_and_failed_ids_stay_blocked():
+    def replay():
+        sim = funded()
+        sim.process_payment("a", "A", "B", 1, simulate_rail_failure=True)
+        sim.process_payment("a", "A", "B", 2)
+        sim.process_payment("b", "A", "missing", 1)
+        sim.process_payment("c", "A", "B", 1, currency="EUR")
+        sim.process_payment("d", "A", "B", "100.01")
+        sim.process_payment("e", "A", "B", 100)
+        return sim.get_ledger(), sim.get_failure_log()
+
+    ledger, failures = replay()
+    assert replay() == (ledger, failures)
+    assert [r.failure_code for r in failures] == [
+        "PROCESSING_FAILURE",
+        "DUPLICATE_PAYMENT",
+        "UNKNOWN_ACCOUNT",
+        "CURRENCY_MISMATCH",
+        "INSUFFICIENT_FUNDS",
+    ]
+    assert len(set(r.reason for r in failures)) == 5
+    assert [e.timestamp for e in ledger] == ["SEQ-0006", "SEQ-0006"]
+    assert ledger[0].balance_after_cents == 0
+
+
+def test_detect_corrupted_journal_even_when_aggregate_totals_match():
+    from dataclasses import replace
+
+    sim = funded()
+    sim.process_payment("1", "A", "B", 1)
+    sim.process_payment("2", "A", "B", 2)
+    a, b, c, d = sim.get_ledger()
+    with pytest.raises(AssertionError, match="journal pair"):
+        sim._verify(
+            sim._accounts, (a, replace(b, amount_cents=200), c, replace(d, amount_cents=100))
+        )
+
+
+@pytest.mark.parametrize("bad", [1.01, None, "NaN", "Infinity", "1e1000000", [], True, "", "0.001"])
+def test_invalid_money_never_posts(bad):
+    sim = funded()
+    assert sim.process_payment("p", "A", "B", bad).failure_code == "INVALID_AMOUNT"
+    assert sim.get_ledger() == [] and sim.get_account("A").balance_cents == 10000
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [],
+        {},
+        {"accounts": []},
+        {"accounts": [None]},
+        {"accounts": [{}]},
+        {
+            "accounts": [{"account_id": "A", "owner_name": "A", "opening_balance": 0}],
+            "payments": [],
+        },
+    ],
+)
+def test_malformed_batch(bad):
+    with pytest.raises(ValueError):
+        run_batch(bad)
+
+
+def test_single_zero_balance_and_strict_rail_flag():
+    sim = PaymentFlowSimulator()
+    sim.create_account("A", "Alpha", 0)
+    assert sim.verify_integrity()["net_by_currency_cents"] == {"USD": 0}
+    assert sim.process_payment("p", "A", "A", 1).failure_code == "SELF_TRANSFER"
+    with pytest.raises(ValueError, match="boolean"):
+        sim.process_payment("q", "A", "A", 1, simulate_rail_failure="false")
+    with pytest.raises(ValueError, match="non-negative"):
+        sim.create_account("B", "Beta", -1)
+
+
+def test_cli_decimal_json_and_validation(tmp_path, monkeypatch, caplog):
+    import run
+
+    path = tmp_path / "input.json"
+    monkeypatch.setattr(sys, "argv", ["run", "--input", str(path), "--output-dir", str(tmp_path)])
+    path.write_text(
+        """{"accounts":[{"account_id":"A","owner_name":"a","opening_balance":9007199254740993.01},
+        {"account_id":"B","owner_name":"b","opening_balance":0}],
+        "payments":[{"payment_id":"X","payer_account":"A","payee_account":"B","amount":0.01}]}"""
+    )
+    run.main()
+    assert "9007199254740993.00" in (tmp_path / "ledger.csv").read_text()
+    path.write_text('{"accounts":[{}]}')
+    with pytest.raises(SystemExit) as exc:
+        run.main()
+    assert exc.value.code == 1 and "accounts[0]" in caplog.text

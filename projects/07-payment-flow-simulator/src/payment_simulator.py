@@ -10,8 +10,8 @@ Uses Python standard library only.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, replace
+import logging
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 
@@ -57,47 +57,47 @@ class FailureCode(str, Enum):
     PROCESSING_FAILURE = "PROCESSING_FAILURE"
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _normalize_currency(currency: str) -> str:
-    if not isinstance(currency, str) or len(currency.strip()) != 3:
+    if (
+        not isinstance(currency, str)
+        or len(currency.strip()) != 3
+        or not currency.strip().isascii()
+        or not currency.strip().isalpha()
+    ):
         raise ValueError(f"currency must be a 3-letter ISO code; got {currency!r}.")
     return currency.strip().upper()
 
 
-def dollars_to_cents(amount: int | float | str | Decimal) -> int:
+def dollars_to_cents(amount: int | str | Decimal) -> int:
     """Parse a monetary value into exact integer cents (rejecting >2 decimal places)."""
-    if amount is None or isinstance(amount, bool):
+    if isinstance(amount, bool) or not isinstance(amount, (int, str, Decimal)):
         raise ValueError(f"Invalid monetary amount: {amount!r}.")
     try:
-        dec = Decimal(str(amount).strip())
+        dec = Decimal(amount)
     except (InvalidOperation, ValueError) as exc:
         raise ValueError(f"Invalid monetary amount: {amount!r}.") from exc
     if not dec.is_finite():
         raise ValueError(f"Monetary amount must be finite; got {amount!r}.")
     exponent = dec.as_tuple().exponent
     if isinstance(exponent, int) and exponent < -2:
-        raise ValueError(
-            f"Monetary amount {amount!r} has more than 2 decimal places."
-        )
-    return int((dec * Decimal(100)).to_integral_exact())
+        raise ValueError(f"Monetary amount {amount!r} has more than 2 decimal places.")
+    if dec.adjusted() > 1000:
+        raise ValueError("Monetary amount exceeds 1,001 whole digits.")
+    # No Decimal multiplication: the caller's precision could round off cents.
+    numerator, denominator = dec.as_integer_ratio()
+    return numerator * 100 // denominator
 
 
 def cents_to_dollars_str(cents: int) -> str:
     """Format integer cents exactly as a 2-decimal currency string."""
+    if type(cents) is not int:
+        raise ValueError("cents must be an integer.")
     sign = "-" if cents < 0 else ""
     abs_cents = abs(cents)
     return f"{sign}{abs_cents // 100}.{abs_cents % 100:02d}"
 
 
-def cents_to_float(cents: int) -> float:
-    """Convert integer cents to a rounded 2-decimal float for CSV output."""
-    return round(cents / 100.0, 2)
-
-
-@dataclass
+@dataclass(frozen=True, slots=True)
 class Account:
     """Represents a cash account participating in the payment ledger."""
 
@@ -113,7 +113,7 @@ class Account:
     settled_in_count: int = 0
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LedgerEntry:
     """Immutable single leg (DEBIT or CREDIT) in the double-entry ledger."""
 
@@ -123,12 +123,19 @@ class LedgerEntry:
     payment_id: str
     account_id: str
     entry_type: str
-    amount: float
     amount_cents: int
     currency: str
-    balance_after: float
+    balance_after_cents: int
     counterparty_account: str
     description: str
+
+    @property
+    def amount(self) -> Decimal:
+        return Decimal(cents_to_dollars_str(self.amount_cents))
+
+    @property
+    def balance_after(self) -> Decimal:
+        return Decimal(cents_to_dollars_str(self.balance_after_cents))
 
     def to_csv_row(self) -> dict[str, object]:
         return {
@@ -140,13 +147,13 @@ class LedgerEntry:
             "entry_type": self.entry_type,
             "amount": cents_to_dollars_str(self.amount_cents),
             "currency": self.currency,
-            "balance_after": f"{self.balance_after:.2f}",
+            "balance_after": cents_to_dollars_str(self.balance_after_cents),
             "counterparty_account": self.counterparty_account,
             "description": self.description,
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class FailureRecord:
     """Immutable record of a rejected or failed payment instruction."""
 
@@ -174,7 +181,7 @@ class FailureRecord:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PaymentResult:
     """Outcome returned for each submitted payment instruction."""
 
@@ -190,19 +197,20 @@ class PaymentFlowSimulator:
 
     def __init__(self) -> None:
         self._accounts: dict[str, Account] = {}
-        self._ledger: list[LedgerEntry] = []
+        self._ledger: tuple[LedgerEntry, ...] = ()
+        self._opening_offsets: dict[str, int] = {}
         self._failure_log: list[FailureRecord] = []
         self._seen_payment_ids: set[str] = set()
-        self._next_journal_num: int = 1
-        self._next_entry_id: int = 1
-        self._next_failure_seq: int = 1
-        self.settled_count: int = 0
+
+    @property
+    def settled_count(self) -> int:
+        return len(self._ledger) // 2
 
     def create_account(
         self,
         account_id: str,
         owner_name: str,
-        opening_balance: int | float | str | Decimal,
+        opening_balance: int | str | Decimal,
         *,
         currency: str = "USD",
         status: str | AccountStatus = AccountStatus.ACTIVE,
@@ -218,9 +226,7 @@ class PaymentFlowSimulator:
         parsed_status = AccountStatus.parse(status)
         opening_cents = dollars_to_cents(opening_balance)
         if opening_cents < 0:
-            raise ValueError(
-                f"opening_balance must be non-negative; got {opening_balance!r}."
-            )
+            raise ValueError(f"opening_balance must be non-negative; got {opening_balance!r}.")
 
         account = Account(
             account_id=acc_id,
@@ -230,10 +236,16 @@ class PaymentFlowSimulator:
             opening_balance_cents=opening_cents,
             balance_cents=opening_cents,
         )
+        self._opening_offsets[norm_currency] = (
+            self._opening_offsets.get(norm_currency, 0) - opening_cents
+        )
         self._accounts[acc_id] = account
         return account
 
     def get_account(self, account_id: str) -> Account:
+        if not isinstance(account_id, str) or not account_id.strip():
+            raise ValueError("account_id must be a nonempty string.")
+        account_id = account_id.strip()
         if account_id not in self._accounts:
             raise KeyError(f"Unknown account_id: {account_id!r}.")
         return self._accounts[account_id]
@@ -251,7 +263,7 @@ class PaymentFlowSimulator:
         reason: str,
     ) -> PaymentResult:
         record = FailureRecord(
-            failure_seq=self._next_failure_seq,
+            failure_seq=len(self._failure_log) + 1,
             timestamp=timestamp,
             payment_id=payment_id,
             payer_account=payer_account,
@@ -262,7 +274,9 @@ class PaymentFlowSimulator:
             reason=reason,
         )
         self._failure_log.append(record)
-        self._next_failure_seq += 1
+        if payment_id:
+            self._seen_payment_ids.add(payment_id)
+        logging.warning("Payment %r failed (%s): %s", payment_id, code.value, reason)
         return PaymentResult(
             payment_id=payment_id,
             settled=False,
@@ -284,11 +298,19 @@ class PaymentFlowSimulator:
         simulate_rail_failure: bool = False,
     ) -> PaymentResult:
         """Validate and atomically settle a payment instruction."""
-        ts = timestamp if timestamp is not None else _utc_now_iso()
+        if timestamp is not None and (not isinstance(timestamp, str) or not timestamp.strip()):
+            raise ValueError("timestamp must be a nonempty string.")
+        if not isinstance(description, str):
+            raise ValueError("description must be a string.")
+        if type(simulate_rail_failure) is not bool:
+            raise ValueError("simulate_rail_failure must be a boolean.")
+        ts = timestamp or f"SEQ-{self.settled_count + len(self._failure_log) + 1:04d}"
         raw_pid = payment_id.strip() if isinstance(payment_id, str) else ""
-        norm_payer = payer_account.strip() if isinstance(payer_account, str) else str(payer_account)
-        norm_payee = payee_account.strip() if isinstance(payee_account, str) else str(payee_account)
-        norm_currency = currency.strip().upper() if isinstance(currency, str) else str(currency)
+        norm_payer = payer_account.strip() if isinstance(payer_account, str) else ""
+        norm_payee = payee_account.strip() if isinstance(payee_account, str) else ""
+        norm_currency = (
+            currency.strip().upper() if isinstance(currency, str) and currency.isascii() else ""
+        )
 
         # 1. Payment ID validity
         if not raw_pid:
@@ -315,9 +337,6 @@ class PaymentFlowSimulator:
                 code=FailureCode.DUPLICATE_PAYMENT,
                 reason=f"Duplicate payment_id {raw_pid!r} already processed.",
             )
-
-        # Mark payment_id as seen so retries are blocked as duplicates.
-        self._seen_payment_ids.add(raw_pid)
 
         # 3. Positive exact-cent amount check
         try:
@@ -413,6 +432,7 @@ class PaymentFlowSimulator:
             )
 
         # 8. Balance / funds sufficiency check
+        prefix = "$" if norm_currency == "USD" else f"{norm_currency} "
         if payer.balance_cents < amount_cents:
             return self._record_failure(
                 timestamp=ts,
@@ -424,8 +444,8 @@ class PaymentFlowSimulator:
                 code=FailureCode.INSUFFICIENT_FUNDS,
                 reason=(
                     f"Insufficient funds in {payer.account_id}: "
-                    f"available ${cents_to_dollars_str(payer.balance_cents)} "
-                    f"< requested ${cents_to_dollars_str(amount_cents)}."
+                    f"available {prefix}{cents_to_dollars_str(payer.balance_cents)} "
+                    f"< requested {prefix}{cents_to_dollars_str(amount_cents)}."
                 ),
             )
 
@@ -444,106 +464,134 @@ class PaymentFlowSimulator:
                 reason="Simulated payment rail timeout; staged debit/credit rolled back atomically.",
             )
 
-        # Atomic commit: paired DEBIT + CREDIT sharing one journal_id
-        journal_id = f"JRN-{self._next_journal_num:04d}"
-        self._next_journal_num += 1
-        note = description or f"Transfer {payer.account_id} -> {payee.account_id}"
-
-        payer.balance_cents = new_payer_balance
-        payer.total_debits_cents += amount_cents
-        payer.settled_out_count += 1
-
-        payee.balance_cents = new_payee_balance
-        payee.total_credits_cents += amount_cents
-        payee.settled_in_count += 1
-
-        amount_float = cents_to_float(amount_cents)
-        debit_entry = LedgerEntry(
-            entry_id=self._next_entry_id,
+        # Stage immutable snapshots. Nothing becomes visible until both legs reconcile.
+        journal_id = f"JRN-{self.settled_count + 1:04d}"
+        accounts = self._accounts.copy()
+        accounts[norm_payer] = replace(
+            payer,
+            balance_cents=new_payer_balance,
+            total_debits_cents=payer.total_debits_cents + amount_cents,
+            settled_out_count=payer.settled_out_count + 1,
+        )
+        accounts[norm_payee] = replace(
+            payee,
+            balance_cents=new_payee_balance,
+            total_credits_cents=payee.total_credits_cents + amount_cents,
+            settled_in_count=payee.settled_in_count + 1,
+        )
+        note = description or f"Transfer {norm_payer} -> {norm_payee}"
+        debit = LedgerEntry(
+            entry_id=len(self._ledger) + 1,
             journal_id=journal_id,
             timestamp=ts,
             payment_id=raw_pid,
-            account_id=payer.account_id,
+            account_id=norm_payer,
             entry_type=EntryType.DEBIT.value,
-            amount=amount_float,
             amount_cents=amount_cents,
             currency=norm_currency,
-            balance_after=cents_to_float(payer.balance_cents),
-            counterparty_account=payee.account_id,
+            balance_after_cents=new_payer_balance,
+            counterparty_account=norm_payee,
             description=note,
         )
-        self._next_entry_id += 1
-
-        credit_entry = LedgerEntry(
-            entry_id=self._next_entry_id,
-            journal_id=journal_id,
-            timestamp=ts,
-            payment_id=raw_pid,
-            account_id=payee.account_id,
+        credit = replace(
+            debit,
+            entry_id=debit.entry_id + 1,
+            account_id=norm_payee,
             entry_type=EntryType.CREDIT.value,
-            amount=amount_float,
-            amount_cents=amount_cents,
-            currency=norm_currency,
-            balance_after=cents_to_float(payee.balance_cents),
-            counterparty_account=payer.account_id,
-            description=note,
+            balance_after_cents=new_payee_balance,
+            counterparty_account=norm_payer,
         )
-        self._next_entry_id += 1
-
-        self._ledger.append(debit_entry)
-        self._ledger.append(credit_entry)
-        self.settled_count += 1
-
-        self.verify_integrity()
+        ledger = self._ledger + (debit, credit)
+        self._verify(accounts, ledger)
+        self._seen_payment_ids.add(raw_pid)
+        self._accounts, self._ledger = accounts, ledger
         return PaymentResult(
             payment_id=raw_pid,
             settled=True,
             journal_id=journal_id,
             failure_code=None,
-            reason=f"Settled ${cents_to_dollars_str(amount_cents)} {norm_currency} ({journal_id}).",
+            reason=f"Settled {cents_to_dollars_str(amount_cents)} {norm_currency} ({journal_id}).",
         )
 
     def verify_integrity(self) -> dict[str, object]:
         """Verify double-entry trial balance, account math, and funds conservation."""
-        ledger_debits = sum(
-            e.amount_cents for e in self._ledger if e.entry_type == EntryType.DEBIT.value
-        )
-        ledger_credits = sum(
-            e.amount_cents for e in self._ledger if e.entry_type == EntryType.CREDIT.value
-        )
-        if ledger_debits != ledger_credits:
-            raise AssertionError(
-                f"Trial balance broken: debits={ledger_debits} != credits={ledger_credits}."
-            )
+        return self._verify(self._accounts, self._ledger)
 
-        total_opening = 0
-        total_closing = 0
-        for acc in self._accounts.values():
-            expected_bal = (
-                acc.opening_balance_cents - acc.total_debits_cents + acc.total_credits_cents
-            )
-            if acc.balance_cents != expected_bal:
-                raise AssertionError(
-                    f"Account {acc.account_id} balance mismatch: "
-                    f"balance={acc.balance_cents} != expected={expected_bal}."
+    def _verify(
+        self, accounts: dict[str, Account], ledger: tuple[LedgerEntry, ...]
+    ) -> dict[str, object]:
+        """Replay every journal independently from opening balances."""
+        if len(ledger) % 2:
+            raise AssertionError("Unpaired ledger entry.")
+        balances = {key: acc.opening_balance_cents for key, acc in accounts.items()}
+        debits = dict.fromkeys(accounts, 0)
+        credits = dict.fromkeys(accounts, 0)
+        outgoing = dict.fromkeys(accounts, 0)
+        incoming = dict.fromkeys(accounts, 0)
+        payments = set()
+        for i in range(0, len(ledger), 2):
+            d, c = ledger[i : i + 2]
+            payer, payee = d.account_id, c.account_id
+            if (
+                d.entry_id != i + 1
+                or c.entry_id != i + 2
+                or d.journal_id != f"JRN-{i // 2 + 1:04d}"
+                or d.journal_id != c.journal_id
+                or d.entry_type != "DEBIT"
+                or c.entry_type != "CREDIT"
+                or d.payment_id != c.payment_id
+                or d.payment_id in payments
+                or d.timestamp != c.timestamp
+                or d.description != c.description
+                or payer == payee
+                or payer not in accounts
+                or payee not in accounts
+                or d.counterparty_account != payee
+                or c.counterparty_account != payer
+                or not (
+                    accounts[payer].currency == d.currency == c.currency == accounts[payee].currency
                 )
-            if acc.balance_cents < 0:
-                raise AssertionError(
-                    f"Account {acc.account_id} went negative: {acc.balance_cents} cents."
-                )
-            total_opening += acc.opening_balance_cents
-            total_closing += acc.balance_cents
+                or type(d.amount_cents) is not int
+                or type(c.amount_cents) is not int
+                or d.amount_cents <= 0
+                or d.amount_cents != c.amount_cents
+            ):
+                raise AssertionError(f"Invalid journal pair at entry {i+1}.")
+            payments.add(d.payment_id)
+            balances[payer] -= d.amount_cents
+            balances[payee] += c.amount_cents
+            if (
+                balances[payer] < 0
+                or balances[payer] != d.balance_after_cents
+                or balances[payee] != c.balance_after_cents
+            ):
+                raise AssertionError(f"Invalid running balance in {d.journal_id}.")
+            debits[payer] += d.amount_cents
+            credits[payee] += c.amount_cents
+            outgoing[payer] += 1
+            incoming[payee] += 1
 
-        if total_opening != total_closing:
-            raise AssertionError(
-                f"Conservation of funds violated: opening={total_opening} != closing={total_closing}."
-            )
-
+        net = self._opening_offsets.copy()
+        for key, acc in accounts.items():
+            if (
+                acc.balance_cents != balances[key]
+                or acc.balance_cents < 0
+                or acc.total_debits_cents != debits[key]
+                or acc.total_credits_cents != credits[key]
+                or acc.settled_in_count != incoming[key]
+                or acc.settled_out_count != outgoing[key]
+            ):
+                raise AssertionError(f"Account {key} does not reconcile to journals.")
+            net[acc.currency] += acc.balance_cents
+        if any(net.values()):
+            raise AssertionError(f"Unbalanced currency accounts: {net}.")
         return {
-            "total_debits_cents": ledger_debits,
-            "total_credits_cents": ledger_credits,
-            "opening_system_cents": total_opening,
-            "closing_system_cents": total_closing,
+            "total_debits_cents": sum(debits.values()),
+            "total_credits_cents": sum(credits.values()),
+            "opening_system_cents": sum(a.opening_balance_cents for a in accounts.values()),
+            "closing_system_cents": sum(balances.values()),
+            "opening_offsets_cents": self._opening_offsets.copy(),
+            "net_by_currency_cents": net,
             "balanced": True,
         }
 
@@ -584,10 +632,11 @@ class PaymentFlowSimulator:
         divider = "-" * len(header)
         lines = [header, divider]
         for e in self._ledger:
+            prefix = "$" if e.currency == "USD" else f"{e.currency} "
             lines.append(
                 f"{e.entry_id:>3d} {e.journal_id:<9} {e.payment_id:<9} {e.account_id:<9} "
-                f"{e.entry_type:<7} ${cents_to_dollars_str(e.amount_cents):>9} "
-                f"${e.balance_after:>10.2f} {e.counterparty_account:<9} {e.description}"
+                f"{e.entry_type:<7} {prefix}{cents_to_dollars_str(e.amount_cents):>9} "
+                f"{prefix}{e.balance_after:>10.2f} {e.counterparty_account:<9} {e.description}"
             )
         return "\n".join(lines)
 
@@ -602,12 +651,13 @@ class PaymentFlowSimulator:
         divider = "-" * len(header)
         lines = [header, divider]
         for r in rows:
+            prefix = "$" if r["currency"] == "USD" else f"{r['currency']} "
             out_in = f"{r['settled_out_count']}/{r['settled_in_count']}"
             lines.append(
                 f"{r['account_id']:<9} {str(r['owner_name']):<17} {r['status']:<7} "
-                f"${str(r['opening_balance']):>9} ${str(r['total_debits']):>9} "
-                f"${str(r['total_credits']):>9} ${str(r['net_change']):>9} "
-                f"${str(r['closing_balance']):>9} {out_in:>6}"
+                f"{prefix}{str(r['opening_balance']):>9} {prefix}{str(r['total_debits']):>9} "
+                f"{prefix}{str(r['total_credits']):>9} {prefix}{str(r['net_change']):>9} "
+                f"{prefix}{str(r['closing_balance']):>9} {out_in:>6}"
             )
         return "\n".join(lines)
 
