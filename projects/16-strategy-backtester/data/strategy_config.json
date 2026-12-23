@@ -1,0 +1,15 @@
+{
+  "strategy_name": "Dual-MA Trend Following with Deadband",
+  "symbol": "SYNTH_MACRO",
+  "initial_capital": 1000000.0,
+  "fast_window": 20,
+  "slow_window": 60,
+  "entry_band_bps": 25.0,
+  "allow_short": true,
+  "target_leverage": 1.0,
+  "commission_bps": 5.0,
+  "slippage_bps": 8.0,
+  "annual_risk_free_rate": 0.03,
+  "trading_days_per_year": 252,
+  "train_split_ratio": 0.70
+}
