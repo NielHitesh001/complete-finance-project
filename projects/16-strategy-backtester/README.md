@@ -37,6 +37,12 @@ and an **In-Sample vs. Out-of-Sample** split to monitor overfitting.
   an explicit error if Yahoo Finance is unreachable — never silently falls back
   to synthetic data.
 
+- **Custom CSV** files are labeled `USER_CSV`. Supply unique, increasing
+  `YYYY-MM-DD` dates and positive `open`, `high`, `low`, `close` fields.
+  Use the same price adjustment convention throughout. The split requires
+  at least two training bars and one test bar. The final training close
+  supplies the opening equity for the first test return.
+
 ## Output
 
 - `output/performance_report.md` — Full comparison (`Net Strategy`,
@@ -46,6 +52,9 @@ and an **In-Sample vs. Out-of-Sample** split to monitor overfitting.
 ## How to Run
 
 ```bash
+python -m pip install -r requirements.txt
+python src/run.py --help
+
 # Default run (deterministic synthetic CSV)
 python src/run.py
 # Or as a module:

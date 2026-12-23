@@ -8,11 +8,13 @@ and writes ``output/performance_report.md``.
 from __future__ import annotations
 
 import argparse
+import csv
+import logging
 from dataclasses import replace
 from pathlib import Path
 
-try:
-    from src.backtester import (
+if __package__:
+    from .backtester import (
         DEFAULT_CONFIG_PATH,
         DEFAULT_PRICES_PATH,
         BacktestReport,
@@ -22,7 +24,7 @@ try:
         load_strategy_config,
         run_backtest,
     )
-except ModuleNotFoundError:
+else:
     from backtester import (
         DEFAULT_CONFIG_PATH,
         DEFAULT_PRICES_PATH,
@@ -113,8 +115,9 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args: argparse.Namespace) -> None:
+    if not args.output_dir.strip():
+        raise ValueError("output-dir must be nonempty.")
     config = load_strategy_config(args.config)
 
     if args.source == "yahoo":
@@ -123,8 +126,13 @@ def main() -> None:
         label = f"YAHOO_FINANCE ({args.ticker.upper()}, {args.start} to {args.end or 'latest'})"
     else:
         bars = load_price_bars_csv(args.prices)
-        label = f"SYNTHETIC_SAMPLE ({Path(args.prices).name})"
+        path = Path(args.prices)
+        source = "SYNTHETIC_SAMPLE" if path.resolve() == DEFAULT_PRICES_PATH else "USER_CSV"
+        label = f"{source} ({path.name})"
 
+    logging.info("Loaded %d bars from %s, strategy %s", len(bars), label, config)
+    if len(bars) <= config.slow_window:
+        logging.warning("History is too short for a moving-average signal to fill.")
     report = run_backtest(bars, config, data_source_label=label)
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -133,6 +141,18 @@ def main() -> None:
 
     _print_summary(report)
     print(f"\nOutput written:\n  - {report_path}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting backtest with %s", vars(args))
+    try:
+        _run(args)
+    except (OSError, ValueError, RuntimeError, ArithmeticError, csv.Error) as exc:
+        logging.error("Backtest failed for %s: %s", args.source, exc)
+        raise SystemExit(1) from None
+    logging.info("Backtest complete")
 
 
 if __name__ == "__main__":

@@ -50,15 +50,15 @@
 |---|---:|---:|
 | Window | 2024-01-02 → 2026-01-09 | 2026-01-12 → 2026-11-24 |
 | Trading Days | 529 | 227 |
-| Total Return | +1.21% | -2.71% |
-| CAGR | +0.57% | -3.02% |
-| Annualized Volatility | 18.21% | 19.39% |
-| **Sharpe Ratio** | **-0.042** | **-0.216** |
+| Total Return | +1.21% | -1.10% |
+| CAGR | +0.57% | -1.22% |
+| Annualized Volatility | 18.21% | 19.42% |
+| **Sharpe Ratio** | **-0.042** | **-0.120** |
 | **Max Drawdown** | **-18.13%** | **-16.12%** |
 | Trade Legs | 15 | 8 |
 | Friction Cost | $18,754.50 | $10,459.02 |
 
-- **Out-of-Sample Sharpe Delta (OOS − IS):** `-0.174`
+- **Out-of-Sample Sharpe Delta (OOS − IS):** `-0.078`
 
 ## 5. Trade Log (Net Strategy)
 

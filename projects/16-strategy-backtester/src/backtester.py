@@ -18,12 +18,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Sequence
 
-DEFAULT_CONFIG_PATH = (
-    Path(__file__).resolve().parent.parent / "data" / "strategy_config.json"
-)
-DEFAULT_PRICES_PATH = (
-    Path(__file__).resolve().parent.parent / "data" / "synthetic_daily_prices.csv"
-)
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "data" / "strategy_config.json"
+DEFAULT_PRICES_PATH = Path(__file__).resolve().parent.parent / "data" / "synthetic_daily_prices.csv"
 
 
 @dataclass(frozen=True)
@@ -117,14 +113,59 @@ class BacktestReport:
 SignalFn = Callable[[Sequence[PriceBar], float], float]
 
 
+def _number(value: float, name: str) -> float:
+    if type(value) in (float, int):
+        try:
+            if math.isfinite(value):
+                return float(value)
+        except OverflowError:
+            pass
+    raise ValueError(f"{name} must be a finite number.")
+
+
+def _text(value: str, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be nonempty text.")
+    return value.strip()
+
+
+def _date(value: str) -> dt.date:
+    parsed = dt.date.fromisoformat(_text(value, "date"))
+    if value != parsed.isoformat():
+        raise ValueError("Expected a YYYY-MM-DD date.")
+    return parsed
+
+
+def _path(path: str | Path) -> Path:
+    return path if isinstance(path, Path) else Path(_text(path, "path"))
+
+
+def _series(values, name):
+    if not isinstance(values, Sequence) or isinstance(values, (str, bytes)) or not values:
+        raise ValueError(f"{name} must be a nonempty sequence.")
+
+
+def _annualization(days: int, rate: float) -> None:
+    if type(days) is not int or days <= 0:
+        raise ValueError("trading_days_per_year must be a positive integer.")
+    _number(days, "trading_days_per_year")
+    _number(rate, "annual_risk_free_rate")
+
+
 def generate_synthetic_price_bars(
     seed: int = 42,
     n_days: int = 756,
     start_date: str = "2024-01-02",
 ) -> tuple[PriceBar, ...]:
     """Generate deterministic multi-regime daily OHLC bars (SYNTHETIC SAMPLE)."""
+    if type(seed) is not int or type(n_days) is not int or n_days <= 0:
+        raise ValueError("Expected an integer seed and positive integer n_days.")
     rng = random.Random(seed)
-    cur_date = dt.date.fromisoformat(start_date)
+    cur_date = _date(start_date)
+    available = (dt.date.max - cur_date).days + 1
+    weeks, extra = divmod(available, 7)
+    if n_days > 5 * weeks + sum((cur_date.weekday() + i) % 7 < 5 for i in range(extra)):
+        raise ValueError("n_days exceeds the calendar date range.")
     prev_close = 100.0
     bars: list[PriceBar] = []
 
@@ -161,46 +202,58 @@ def generate_synthetic_price_bars(
             )
         )
         prev_close = round(close_px, 4)
-        cur_date += dt.timedelta(days=1)
+        if i + 1 < n_days:
+            cur_date += dt.timedelta(days=1)
 
     return tuple(bars)
 
 
 def write_price_bars_csv(bars: Sequence[PriceBar], path: str | Path) -> None:
     """Write daily OHLC bars to CSV."""
-    target = Path(path)
+    validate_price_bars(bars)
+    target = _path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["date", "open", "high", "low", "close"])
         for b in bars:
-            writer.writerow([b.date, f"{b.open:.4f}", f"{b.high:.4f}", f"{b.low:.4f}", f"{b.close:.4f}"])
+            writer.writerow(
+                [b.date, f"{b.open:.4f}", f"{b.high:.4f}", f"{b.low:.4f}", f"{b.close:.4f}"]
+            )
 
 
 def load_strategy_config(path: str | Path | None = None) -> StrategyConfig:
     """Load and validate strategy configuration JSON."""
-    source = Path(path) if path is not None else DEFAULT_CONFIG_PATH
+    source = _path(path) if path is not None else DEFAULT_CONFIG_PATH
     raw = json.loads(source.read_text(encoding="utf-8"))
-    cfg = StrategyConfig(
-        strategy_name=str(raw["strategy_name"]),
-        symbol=str(raw["symbol"]),
-        initial_capital=float(raw["initial_capital"]),
-        fast_window=int(raw["fast_window"]),
-        slow_window=int(raw["slow_window"]),
-        entry_band_bps=float(raw["entry_band_bps"]),
-        allow_short=bool(raw["allow_short"]),
-        target_leverage=float(raw["target_leverage"]),
-        commission_bps=float(raw["commission_bps"]),
-        slippage_bps=float(raw["slippage_bps"]),
-        annual_risk_free_rate=float(raw["annual_risk_free_rate"]),
-        trading_days_per_year=int(raw["trading_days_per_year"]),
-        train_split_ratio=float(raw["train_split_ratio"]),
-    )
+    try:
+        cfg = StrategyConfig(**raw)
+    except TypeError as exc:
+        raise ValueError(f"Invalid strategy configuration in {source}: {exc}") from exc
     validate_config(cfg)
     return cfg
 
 
 def validate_config(config: StrategyConfig) -> None:
+    if not isinstance(config, StrategyConfig):
+        raise ValueError("Expected StrategyConfig.")
+    _text(config.strategy_name, "strategy_name")
+    _text(config.symbol, "symbol")
+    if type(config.allow_short) is not bool:
+        raise ValueError("allow_short must be a boolean.")
+    for name in ("fast_window", "slow_window"):
+        if type(getattr(config, name)) is not int:
+            raise ValueError(f"{name} must be an integer.")
+    for name in (
+        "initial_capital",
+        "entry_band_bps",
+        "target_leverage",
+        "commission_bps",
+        "slippage_bps",
+        "train_split_ratio",
+    ):
+        _number(getattr(config, name), name)
+    _annualization(config.trading_days_per_year, config.annual_risk_free_rate)
     if config.initial_capital <= 0:
         raise ValueError("initial_capital must be strictly positive.")
     if config.fast_window < 1:
@@ -215,19 +268,23 @@ def validate_config(config: StrategyConfig) -> None:
         raise ValueError("target_leverage must be in (0, 1].")
     if config.commission_bps < 0:
         raise ValueError("commission_bps cannot be negative.")
-    if config.slippage_bps < 0:
-        raise ValueError("slippage_bps cannot be negative.")
-    if config.trading_days_per_year <= 0:
-        raise ValueError("trading_days_per_year must be strictly positive.")
+    if not 0 <= config.slippage_bps < 10_000:
+        raise ValueError("slippage_bps must be in [0, 10000) for positive fill prices.")
     if not (0.0 < config.train_split_ratio < 1.0):
         raise ValueError("train_split_ratio must be strictly inside (0, 1).")
 
 
 def validate_price_bars(bars: Sequence[PriceBar]) -> None:
+    _series(bars, "bars")
     if len(bars) < 2:
         raise ValueError("At least 2 daily price bars are required for backtesting.")
     prev_date = ""
     for b in bars:
+        if not isinstance(b, PriceBar):
+            raise ValueError("Expected PriceBar records.")
+        _date(b.date)
+        for name in ("open", "high", "low", "close"):
+            _number(getattr(b, name), f"{b.date} {name}")
         if prev_date and b.date <= prev_date:
             raise ValueError(f"Dates must be strictly increasing; saw {b.date} after {prev_date}.")
         if b.open <= 0 or b.high <= 0 or b.low <= 0 or b.close <= 0:
@@ -241,11 +298,18 @@ def validate_price_bars(bars: Sequence[PriceBar]) -> None:
 
 def load_price_bars_csv(path: str | Path | None = None) -> tuple[PriceBar, ...]:
     """Load and validate daily OHLC price bars from CSV."""
-    source = Path(path) if path is not None else DEFAULT_PRICES_PATH
+    source = _path(path) if path is not None else DEFAULT_PRICES_PATH
     bars: list[PriceBar] = []
     with source.open("r", encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)
+        headers = reader.fieldnames or []
+        if len(set(headers)) != len(headers) or not {"date", "open", "high", "low", "close"} <= set(
+            headers
+        ):
+            raise ValueError("CSV requires unique date, open, high, low and close columns.")
         for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f"Malformed CSV row {reader.line_num}.")
             bars.append(
                 PriceBar(
                     date=str(row["date"]).strip(),
@@ -268,6 +332,12 @@ def fetch_yahoo_price_bars(
 
     Never silently falls back to synthetic data on failure.
     """
+    ticker = _text(ticker, "ticker")
+    if any(c.isspace() or c == "," for c in ticker):
+        raise ValueError("Expected a single ticker.")
+    start = _date(start_date)
+    if end_date is not None and _date(end_date) <= start:
+        raise ValueError("end_date must follow start_date.")
     try:
         import yfinance as yf  # type: ignore[import-not-found]
     except ImportError as exc:
@@ -275,13 +345,10 @@ def fetch_yahoo_price_bars(
             "yfinance is required for --source yahoo. Install dependencies from requirements.txt."
         ) from exc
 
-    df = yf.download(
-        ticker,
-        start=start_date,
-        end=end_date,
-        auto_adjust=True,
-        progress=False,
-    )
+    try:
+        df = yf.download(ticker, start=start_date, end=end_date, auto_adjust=True, progress=False)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError(f"Yahoo Finance download failed for {ticker}: {exc}") from exc
     if df is None or df.empty:
         raise RuntimeError(f"Yahoo Finance returned no price data for ticker {ticker!r}.")
 
@@ -289,20 +356,21 @@ def fetch_yahoo_price_bars(
     if hasattr(df.columns, "levels") and getattr(df.columns, "nlevels", 1) > 1:
         df.columns = [col[0] for col in df.columns]
 
+    columns = ("Open", "High", "Low", "Close")
+    if not df.columns.is_unique or not all(name in df.columns for name in columns):
+        raise RuntimeError(f"Yahoo Finance returned invalid OHLC columns for {ticker}.")
     bars: list[PriceBar] = []
     for idx, row in df.iterrows():
-        o = float(row["Open"])
-        h = float(row["High"])
-        lo = float(row["Low"])
-        c = float(row["Close"])
-        if any(math.isnan(v) or v <= 0 for v in (o, h, lo, c)):
-            continue
+        try:
+            o, h, lo, c = (float(row[name]) for name in columns)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid Yahoo Finance OHLC data on {idx}.") from exc
         bars.append(
             PriceBar(
                 date=idx.strftime("%Y-%m-%d"),
                 open=round(o, 4),
-                high=round(max(h, o, c), 4),
-                low=round(min(lo, o, c), 4),
+                high=round(h, 4),
+                low=round(lo, 4),
                 close=round(c, 4),
             )
         )
@@ -312,6 +380,7 @@ def fetch_yahoo_price_bars(
 
 def make_dual_ma_signal_fn(config: StrategyConfig) -> SignalFn:
     """Build a strictly causal Dual-MA crossover signal with deadband hysteresis."""
+    validate_config(config)
     band = config.entry_band_bps / 10_000.0
     fast_w = config.fast_window
     slow_w = config.slow_window
@@ -338,25 +407,37 @@ def compute_sharpe_ratio(
     trading_days_per_year: int = 252,
 ) -> float:
     """Compute annualized Sharpe ratio from daily simple returns."""
+    _series(daily_returns, "daily_returns")
+    _annualization(trading_days_per_year, annual_risk_free_rate)
+    for value in daily_returns:
+        _number(value, "daily return")
     n = len(daily_returns)
     if n < 2:
         return 0.0
     daily_rf = annual_risk_free_rate / trading_days_per_year
     excess = [r - daily_rf for r in daily_returns]
     mean_x = sum(excess) / n
-    var_x = sum((x - mean_x) ** 2 for x in excess) / (n - 1)
+    try:
+        var_x = sum((x - mean_x) ** 2 for x in excess) / (n - 1)
+    except OverflowError as exc:
+        raise ValueError("Daily return variance exceeds numeric range.") from exc
+    _number(var_x, "daily return variance")
     std_x = math.sqrt(var_x)
     if std_x <= 1e-15:
         return 0.0
-    return math.sqrt(trading_days_per_year) * (mean_x / std_x)
+    return _number(math.sqrt(trading_days_per_year) * (mean_x / std_x), "Sharpe ratio")
 
 
 def compute_max_drawdown(
     equities: Sequence[float],
 ) -> tuple[float, int, int, int]:
     """Return (max_drawdown_frac, peak_idx, trough_idx, max_underwater_days)."""
-    if not equities:
-        return 0.0, 0, 0, 0
+    _series(equities, "equities")
+    for eq in equities:
+        if _number(eq, "equity") < 0:
+            raise ValueError("Equity cannot be negative.")
+    if equities[0] == 0:
+        raise ValueError("Starting equity must be positive.")
     peak_val = equities[0]
     peak_idx = 0
     max_dd = 0.0
@@ -393,6 +474,15 @@ def simulate_strategy(
     validate_price_bars(bars)
     fn = signal_fn if signal_fn is not None else make_dual_ma_signal_fn(config)
 
+    if not callable(fn):
+        raise ValueError("signal_fn must be callable.")
+
+    def signal(history, prior):
+        target = _number(fn(history, prior), "signal")
+        if abs(target) > 1 or (target < 0 and not config.allow_short):
+            raise ValueError("Signal outside permitted long/short exposure.")
+        return target
+
     s_rate = config.slippage_bps / 10_000.0
     c_rate = config.commission_bps / 10_000.0
 
@@ -402,7 +492,7 @@ def simulate_strategy(
     peak_equity = cash
 
     # Day 0: start in cash and compute first causal signal after Day 0 close
-    pending_signal = fn(bars[:1], active_signal)
+    pending_signal = signal(bars[:1], active_signal)
     equity_curve: list[DailyEquityPoint] = [
         DailyEquityPoint(
             date=bars[0].date,
@@ -426,7 +516,7 @@ def simulate_strategy(
         # Execute pending signal change at today's open
         if not math.isclose(pending_signal, active_signal, abs_tol=1e-12):
             # Step A: close existing position if held
-            if abs(shares) > 1e-12:
+            if shares != 0:
                 if shares > 0:
                     qty = shares
                     fill = open_px * (1.0 - s_rate)
@@ -470,7 +560,9 @@ def simulate_strategy(
                 shares = 0.0
 
             # Step B: open new position if signal is non-zero
-            if abs(pending_signal) > 1e-12 and cash > 0:
+            if _number(cash, "cash after exit") <= 0:
+                raise ValueError(f"Equity exhausted at {bar.date} open.")
+            if abs(pending_signal) > 1e-12:
                 weight = abs(pending_signal)
                 if pending_signal > 0:
                     fill = open_px * (1.0 + s_rate)
@@ -509,13 +601,15 @@ def simulate_strategy(
 
         # Mark-to-market at today's close
         equity = cash + shares * bar.close
-        daily_return = (equity / prev_equity) - 1.0 if prev_equity > 0 else 0.0
+        if _number(equity, "closing equity") <= 0:
+            raise ValueError(f"Equity exhausted at {bar.date} close.")
+        daily_return = _number((equity / prev_equity) - 1.0, "daily return")
         if equity > peak_equity:
             peak_equity = equity
         drawdown = (peak_equity - equity) / peak_equity if peak_equity > 0 else 0.0
 
         # Evaluate causal end-of-day signal strictly on bars[:t+1]
-        pending_signal = fn(bars[: t + 1], active_signal)
+        pending_signal = signal(bars[: t + 1], active_signal)
 
         equity_curve.append(
             DailyEquityPoint(
@@ -540,17 +634,28 @@ def _compute_period_metrics(
     curve: Sequence[DailyEquityPoint],
     trades: Sequence[TradeRecord],
     config: StrategyConfig,
+    *,
+    prior_close: DailyEquityPoint | None = None,
 ) -> PeriodMetrics:
     equities = [pt.equity for pt in curve]
     dates = [pt.date for pt in curve]
-    daily_returns = [pt.daily_return for pt in curve[1:]]
+    # The prior close anchors the first test return and drawdown. Its
+    # trade legs and date remain exclusively in the training window.
+    start_d, end_d = dates[0], dates[-1]
+    if prior_close is not None:
+        equities.insert(0, prior_close.equity)
+        dates.insert(0, prior_close.date)
+    daily_returns = [pt.daily_return for pt in (curve if prior_close else curve[1:])]
 
     start_eq = equities[0]
     end_eq = equities[-1]
     total_ret = (end_eq / start_eq) - 1.0 if start_eq > 0 else 0.0
     n_ret_days = max(1, len(daily_returns))
     years = n_ret_days / config.trading_days_per_year
-    cagr = (end_eq / start_eq) ** (1.0 / years) - 1.0 if start_eq > 0 and end_eq > 0 else -1.0
+    try:
+        cagr = _number((end_eq / start_eq) ** (1.0 / years) - 1.0, "CAGR")
+    except OverflowError as exc:
+        raise ValueError(f"CAGR exceeds numeric range for {label}.") from exc
 
     if len(daily_returns) >= 2:
         mean_r = sum(daily_returns) / len(daily_returns)
@@ -567,7 +672,6 @@ def _compute_period_metrics(
     max_dd, peak_i, trough_i, max_uw = compute_max_drawdown(equities)
     calmar = cagr / max_dd if max_dd > 1e-12 else 0.0
 
-    start_d, end_d = dates[0], dates[-1]
     period_trades = [tr for tr in trades if start_d <= tr.date <= end_d]
     tot_comm = sum(tr.commission_cost for tr in period_trades)
     tot_slip = sum(tr.slippage_cost for tr in period_trades)
@@ -607,6 +711,11 @@ def run_backtest(
     validate_config(config)
     validate_price_bars(bars)
 
+    _text(data_source_label, "data_source_label")
+    split_idx = int(len(bars) * config.train_split_ratio)
+    if split_idx < 2 or split_idx >= len(bars):
+        raise ValueError("Split requires at least two training bars and one test bar.")
+
     net_curve, net_trades = simulate_strategy(bars, config, signal_fn=signal_fn)
 
     gross_cfg = replace(config, commission_bps=0.0, slippage_bps=0.0)
@@ -619,11 +728,11 @@ def run_backtest(
     )
 
     full_net = _compute_period_metrics("Full Period (Net)", net_curve, net_trades, config)
-    full_gross = _compute_period_metrics("Full Period (Gross)", gross_curve, gross_trades, gross_cfg)
+    full_gross = _compute_period_metrics(
+        "Full Period (Gross)", gross_curve, gross_trades, gross_cfg
+    )
     bah_metrics = _compute_period_metrics("Buy & Hold Benchmark", bah_curve, bah_trades, config)
 
-    split_idx = int(len(bars) * config.train_split_ratio)
-    split_idx = max(2, min(len(bars) - 2, split_idx))
     is_net = _compute_period_metrics(
         f"In-Sample ({int(config.train_split_ratio * 100)}%)",
         net_curve[:split_idx],
@@ -635,6 +744,7 @@ def run_backtest(
         net_curve[split_idx:],
         net_trades,
         config,
+        prior_close=net_curve[split_idx - 1],
     )
 
     return BacktestReport(
@@ -652,6 +762,9 @@ def run_backtest(
 
 def build_performance_report_markdown(report: BacktestReport) -> str:
     """Render the full Markdown backtest Performance Report."""
+    if not isinstance(report, BacktestReport) or not report.equity_curve:
+        raise ValueError("Expected a nonempty BacktestReport.")
+    validate_config(report.config)
     cfg = report.config
     fn = report.full_period_net
     fg = report.full_period_gross

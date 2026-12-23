@@ -42,3 +42,26 @@ instead of discovering a real edge. Splitting history chronologically into
 **In-Sample (first 70%)** and **Out-of-Sample (final 30%)** lets you compare
 Sharpe ratio and drawdown across unseen data — if Out-of-Sample collapses, the
 strategy is likely overfitted.
+
+## 5. Measurement conventions and limits
+
+The first close initializes the simulation in cash. The first test return
+starts at the final training close. Overnight changes, the first test open's
+fills and that day's closing mark all belong to the test period. Carrying
+forward the previous close does not add a test day or count its trades twice.
+Compounding the training and test returns recovers the full-period return.
+
+Sharpe uses simple daily returns less the annual risk-free rate divided by
+the configured sessions per year. Divide their mean by their sample standard
+deviation and multiply by the square root of sessions per year (default 252).
+The reported ratio is zero with one return or negligible dispersion.
+Drawdown is the decline from a running closing-equity peak divided by that
+peak. The longest underwater spell counts consecutive closes below a peak,
+resetting at recovery. It can differ from the deepest drawdown's duration.
+
+Commission is charged on quantity times the slipped fill price. Slippage is
+quantity times the absolute difference between fill and reference open.
+Opening size uses the adverse buy price including commission on both sides.
+A reversal incurs two fills. Positions are marked at the last close without
+a forced exit. There is no borrow fee, margin model or interest on cash.
+The simulation stops if equity is exhausted at an exit or closing mark.

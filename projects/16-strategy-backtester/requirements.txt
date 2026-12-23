@@ -1,2 +1,2 @@
-pytest>=8.0.0
-yfinance>=0.2.40
+pytest==8.4.2
+yfinance==1.7.0
