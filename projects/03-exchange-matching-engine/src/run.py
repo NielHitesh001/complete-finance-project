@@ -10,12 +10,14 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import logging
+from decimal import Decimal
 from pathlib import Path
 from typing import Mapping, Sequence
 
-try:
-    from src.matching_engine import ExchangeSimulator
-except ModuleNotFoundError:
+if __package__:
+    from .matching_engine import ExchangeSimulator
+else:
     from matching_engine import ExchangeSimulator
 
 
@@ -48,30 +50,34 @@ def replay_stream(
     events: Sequence[Mapping[str, object]],
 ) -> None:
     """Replay submit and cancel events sequentially through ``exchange``."""
+    if not isinstance(exchange, ExchangeSimulator):
+        raise ValueError("Expected an ExchangeSimulator.")
+    if not isinstance(events, Sequence) or isinstance(events, (str, bytes)) or not events:
+        raise ValueError("events must be a non-empty array.")
     for idx, event in enumerate(events, start=1):
-        action = str(event.get("action", "submit")).strip().lower()
-        if action == "submit":
-            raw_price = event.get("price")
-            price = float(raw_price) if raw_price is not None else None
-            exchange.submit_order(
-                side=str(event["side"]),
-                order_type=str(event["order_type"]),
-                symbol=str(event["symbol"]),
-                quantity=int(event["quantity"]),
-                price=price,
-                order_id=str(event["order_id"]) if event.get("order_id") is not None else None,
-                timestamp=str(event["timestamp"]) if event.get("timestamp") is not None else None,
-            )
-        elif action == "cancel":
-            exchange.cancel_order(
-                symbol=str(event["symbol"]),
-                order_id=str(event["order_id"]),
-            )
-        else:
-            raise ValueError(
-                f"Unsupported event action {action!r} at index {idx}. "
-                "Expected 'submit' or 'cancel'."
-            )
+        if not isinstance(event, Mapping):
+            raise ValueError(f"Event {idx} must be an object.")
+        action = event.get("action", "submit")
+        if not isinstance(action, str):
+            raise ValueError(f"Event {idx} requires a string action.")
+        try:
+            if action.strip().lower() == "submit":
+                exchange.submit_order(
+                    side=event["side"],
+                    order_type=event["order_type"],
+                    symbol=event["symbol"],
+                    quantity=event["quantity"],
+                    price=event.get("price"),
+                    order_id=event.get("order_id"),
+                    timestamp=event.get("timestamp"),
+                    participant_id=event.get("participant_id"),
+                )
+            elif action.strip().lower() == "cancel":
+                exchange.cancel_order(symbol=event["symbol"], order_id=event["order_id"])
+            else:
+                raise ValueError(f"Unsupported action {action!r}. Expected submit or cancel.")
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"Event {idx} ({action}) failed: {exc}") from exc
 
 
 def _write_csv(
@@ -105,11 +111,14 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args: argparse.Namespace) -> None:
     stream_path = Path(args.stream)
-    payload = json.loads(stream_path.read_text(encoding="utf-8"))
-    data_type = str(payload.get("data_type", "UNKNOWN"))
+    payload = json.loads(stream_path.read_text(encoding="utf-8"), parse_float=Decimal)
+    if not isinstance(payload, dict) or "events" not in payload:
+        raise ValueError("Expected a JSON object containing events.")
+    data_type = payload.get("data_type", "UNKNOWN")
+    if not isinstance(data_type, str) or not data_type.strip():
+        raise ValueError("data_type must be a non-empty string.")
     events = payload["events"]
 
     exchange = ExchangeSimulator()
@@ -126,9 +135,7 @@ def main() -> None:
     _write_csv(book_view_path, BOOK_COLUMNS, book_rows)
 
     if "SYNTHETIC" in data_type.upper():
-        print("=" * 72)
-        print("NOTICE: SYNTHETIC SAMPLE ORDER STREAM — NOT REAL EXCHANGE DATA")
-        print("=" * 72)
+        logging.warning("SYNTHETIC SAMPLE ORDER STREAM — NOT REAL EXCHANGE DATA")
 
     total_shares = sum(t.quantity for t in trades)
     print("Project 3 — Exchange Simulator and Matching Engine")
@@ -143,6 +150,20 @@ def main() -> None:
     print()
     print(f"Saved trade log       : {trade_log_path.resolve()}")
     print(f"Saved order book view : {book_view_path.resolve()}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting replay from %s to %s", args.stream, args.output_dir)
+    try:
+        if not args.stream.strip() or not args.output_dir.strip():
+            raise ValueError("Stream and output paths must be non-empty.")
+        _run(args)
+    except (OSError, ValueError, ArithmeticError, csv.Error) as exc:
+        logging.error("Replay failed for %s: %s", args.stream, exc)
+        raise SystemExit(1) from None
+    logging.info("Replay complete")
 
 
 if __name__ == "__main__":

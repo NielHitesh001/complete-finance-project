@@ -70,3 +70,21 @@ later if ever requested):
   resting order holds `prev_order`/`next_order` pointers and sits in
   `_orders_by_id`, so cancelling *any* order in the middle of a queue takes
   **$O(1)$** time without scanning the level.
+
+## 6. Replay and limitations
+
+Events are processed in array order. Each match uses only orders resting
+when the new event arrives. Timestamps are labels and never reorder the
+stream. A bad event stops replay with its one-based event number. Earlier
+accepted events remain in memory. Cancelling a filled order fails because
+there is no remaining quantity to remove.
+
+If the next maker belongs to the incoming participant, expire the incoming
+balance. For example, a 12-lot buy that fills 3 elsewhere before reaching
+its own ask expires 9. Skipping that ask would break FIFO. The simulator
+cannot detect common ownership without matching participant IDs.
+
+The midpoint is the average of the best quotes and can fall halfway between
+ticks. Execution prices always lie on whole ticks. This is a sequential
+in-memory simulation. Removing a queue node takes constant time, but removing
+an empty price level can shift the sorted ladder in linear time.

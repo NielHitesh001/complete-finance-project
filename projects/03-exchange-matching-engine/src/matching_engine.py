@@ -13,42 +13,42 @@ from __future__ import annotations
 
 import bisect
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from enum import Enum
-import math
+import logging
 from typing import Callable, Iterator
 
 
 PRICE_SCALE = 10_000
-FLOAT_ROUND_TRIP_TOL = 1e-9
+Price = int | Decimal | str
 
 
-def price_to_ticks(price: float) -> int:
-    """Convert a positive finite price to integer tick units ($0.0001/tick)."""
-    if isinstance(price, bool):
-        raise ValueError(f"price must be a finite positive number; got {price!r}.")
+def price_to_ticks(price: Price) -> int:
+    """Convert an exact dollar price to ticks without rounding or context loss."""
+    if isinstance(price, bool) or not isinstance(price, (int, str, Decimal)):
+        raise ValueError("price must be integer dollars, Decimal or decimal text.")
     try:
-        numeric = float(price)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"price must be a finite positive number; got {price!r}."
-        ) from exc
-    if not math.isfinite(numeric) or numeric <= 0.0:
-        raise ValueError(f"price must be a finite positive number; got {price!r}.")
-    ticks = int(round(numeric * PRICE_SCALE))
-    if ticks <= 0:
-        raise ValueError(f"price {price!r} rounds to non-positive ticks.")
-    if abs((ticks / PRICE_SCALE) - numeric) > FLOAT_ROUND_TRIP_TOL:
-        raise ValueError(
-            f"price {price!r} exceeds supported precision of 4 decimal places "
-            f"(1 tick = ${1.0 / PRICE_SCALE:.4f})."
-        )
+        value = Decimal(price)
+    except InvalidOperation as exc:
+        raise ValueError("Invalid decimal price.") from exc
+    if not value.is_finite() or value <= 0:
+        raise ValueError("price must be finite and positive.")
+    if value.adjusted() > 1000:
+        raise ValueError("price exceeds the supported size.")
+    if value.adjusted() < -4:
+        raise ValueError("price exceeds supported precision of 4 decimal places.")
+    numerator, denominator = value.as_integer_ratio()
+    ticks, remainder = divmod(numerator * PRICE_SCALE, denominator)
+    if remainder:
+        raise ValueError("price exceeds supported precision of 4 decimal places.")
     return ticks
 
 
-def ticks_to_price(ticks: int) -> float:
-    """Convert integer tick units back to a standard rounded float price."""
-    return round(ticks / PRICE_SCALE, 4)
+def ticks_to_price(ticks: int) -> Decimal:
+    """Use exact integer division, including when Decimal precision is low."""
+    whole, fraction = divmod(_validate_positive_int(ticks, "ticks"), PRICE_SCALE)
+    digits = f"{fraction:04d}".rstrip("0") or "0"
+    return Decimal(f"{whole}.{digits}")
 
 
 def _validate_positive_int(value: int, field_name: str) -> int:
@@ -63,8 +63,10 @@ def _validate_symbol(symbol: str) -> str:
     return symbol.strip().upper()
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _text(value: str, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string.")
+    return value.strip()
 
 
 class Side(str, Enum):
@@ -100,9 +102,7 @@ class OrderType(str, Enum):
         try:
             return cls(value.strip().upper())
         except ValueError as exc:
-            raise ValueError(
-                f"order_type must be 'LIMIT' or 'MARKET'; got {value!r}."
-            ) from exc
+            raise ValueError(f"order_type must be 'LIMIT' or 'MARKET'; got {value!r}.") from exc
 
 
 @dataclass
@@ -118,15 +118,35 @@ class BookOrder:
     remaining_quantity: int
     timestamp: str
     seq_num: int
+    participant_id: str | None = None
+    _level: PriceLevel | None = field(default=None, init=False, repr=False, compare=False)
     prev_order: BookOrder | None = field(default=None, repr=False, compare=False)
     next_order: BookOrder | None = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        self.order_id = _text(self.order_id, "order_id")
+        self.symbol = _validate_symbol(self.symbol)
+        self.side = Side.parse(self.side)
+        self.order_type = OrderType.parse(self.order_type)
+        self.timestamp = _text(self.timestamp, "timestamp")
+        if self.participant_id is not None:
+            self.participant_id = _text(self.participant_id, "participant_id")
+        _validate_positive_int(self.seq_num, "seq_num")
+        _validate_positive_int(self.quantity, "quantity")
+        _validate_positive_int(self.remaining_quantity, "remaining_quantity")
+        if self.remaining_quantity > self.quantity:
+            raise ValueError("remaining_quantity exceeds quantity.")
+        if self.order_type is OrderType.LIMIT:
+            _validate_positive_int(self.price_ticks, "price_ticks")
+        elif self.price_ticks is not None:
+            raise ValueError("MARKET orders cannot have price_ticks.")
 
 
 class PriceLevel:
     """FIFO queue of resting orders sharing the exact same integer tick price."""
 
     def __init__(self, price_ticks: int) -> None:
-        self.price_ticks = price_ticks
+        self.price_ticks = _validate_positive_int(price_ticks, "price_ticks")
         self.head: BookOrder | None = None
         self.tail: BookOrder | None = None
         self.total_quantity: int = 0
@@ -134,6 +154,20 @@ class PriceLevel:
 
     def append(self, order: BookOrder) -> None:
         """Append a resting order at the back of the FIFO queue in O(1)."""
+        if (
+            not isinstance(order, BookOrder)
+            or order._level is not None
+            or order.price_ticks != self.price_ticks
+        ):
+            raise ValueError("Expected an unlinked limit order at this price.")
+        _validate_positive_int(order.remaining_quantity, "remaining_quantity")
+        if self.tail and (
+            self.tail.side != order.side
+            or self.tail.symbol != order.symbol
+            or self.tail.seq_num >= order.seq_num
+        ):
+            raise ValueError("Orders must share symbol and side and arrive in sequence.")
+        order._level = self
         order.prev_order = self.tail
         order.next_order = None
         if self.tail is not None:
@@ -146,6 +180,9 @@ class PriceLevel:
 
     def remove(self, order: BookOrder) -> None:
         """Unlink an order from head, middle, or tail of the queue in O(1)."""
+        if not isinstance(order, BookOrder) or order._level is not self:
+            raise ValueError("Order does not belong to this level.")
+        order._level = None
         prev_node = order.prev_order
         next_node = order.next_order
         if prev_node is not None:
@@ -166,7 +203,8 @@ class PriceLevel:
         head = self.head
         if head is None:
             raise RuntimeError("Cannot fill from an empty PriceLevel.")
-        if filled_qty <= 0 or filled_qty > head.remaining_quantity:
+        _validate_positive_int(filled_qty, "filled_qty")
+        if filled_qty > head.remaining_quantity:
             raise ValueError(
                 f"Invalid fill quantity {filled_qty} for head order with "
                 f"remaining_quantity {head.remaining_quantity}."
@@ -193,13 +231,27 @@ class Trade:
     trade_id: str
     timestamp: str
     symbol: str
-    price: float
+    price: Decimal
     quantity: int
     buy_order_id: str
     sell_order_id: str
     maker_order_id: str
     taker_order_id: str
     aggressor_side: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.price, Decimal):
+            raise ValueError("Trade price must be Decimal.")
+        price_to_ticks(self.price)
+        _validate_positive_int(self.quantity, "quantity")
+        _text(self.trade_id, "trade_id")
+        _text(self.timestamp, "timestamp")
+        _validate_symbol(self.symbol)
+        buy = _text(self.buy_order_id, "buy_order_id")
+        sell = _text(self.sell_order_id, "sell_order_id")
+        expected = (sell, buy) if Side.parse(self.aggressor_side) is Side.BUY else (buy, sell)
+        if buy == sell or (self.maker_order_id, self.taker_order_id) != expected:
+            raise ValueError("Trade order IDs do not agree with aggressor side.")
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -233,6 +285,7 @@ class OrderBook:
         self._asks: dict[int, PriceLevel] = {}
         self._ask_neg_prices: list[int] = []
         self._orders_by_id: dict[str, BookOrder] = {}
+        self._last_seq = 0
 
     @property
     def best_bid_ticks(self) -> int | None:
@@ -243,17 +296,17 @@ class OrderBook:
         return -self._ask_neg_prices[-1] if self._ask_neg_prices else None
 
     @property
-    def best_bid(self) -> float | None:
+    def best_bid(self) -> Decimal | None:
         t = self.best_bid_ticks
         return ticks_to_price(t) if t is not None else None
 
     @property
-    def best_ask(self) -> float | None:
+    def best_ask(self) -> Decimal | None:
         t = self.best_ask_ticks
         return ticks_to_price(t) if t is not None else None
 
     @property
-    def spread(self) -> float | None:
+    def spread(self) -> Decimal | None:
         b = self.best_bid_ticks
         a = self.best_ask_ticks
         if b is None or a is None:
@@ -261,12 +314,14 @@ class OrderBook:
         return ticks_to_price(a - b)
 
     @property
-    def mid_price(self) -> float | None:
+    def mid_price(self) -> Decimal | None:
         b = self.best_bid_ticks
         a = self.best_ask_ticks
         if b is None or a is None:
             return None
-        return round((a + b) / (2.0 * PRICE_SCALE), 4)
+        # Half-ticks are valid midpoints even though they cannot trade.
+        whole, fraction = divmod((a + b) * 5, 100_000)
+        return Decimal(f"{whole}.{fraction:05d}")
 
     def _remove_empty_level(self, side: Side, price_ticks: int) -> None:
         if side is Side.BUY:
@@ -309,85 +364,77 @@ class OrderBook:
         trade_id_allocator: Callable[[], str],
     ) -> OrderSubmissionResult:
         """Match an incoming order against the opposite book side, then rest or expire."""
+        if not isinstance(order, BookOrder) or not callable(trade_id_allocator):
+            raise ValueError("Expected a BookOrder and a trade ID allocator.")
+        if (
+            order.symbol != self.symbol
+            or order._level is not None
+            or order.order_id in self._orders_by_id
+        ):
+            raise ValueError("Expected a new order for this symbol.")
+        if order.seq_num <= self._last_seq or order.remaining_quantity != order.quantity:
+            raise ValueError("Expected a fresh order in increasing sequence.")
         trades: list[Trade] = []
         filled_total = 0
+        buying = order.side is Side.BUY
+        opposite = self._asks if buying else self._bids
+        prevented = False
+        while order.remaining_quantity:
+            best = self.best_ask_ticks if buying else self.best_bid_ticks
+            if best is None:
+                break
+            if order.price_ticks is not None and (
+                best > order.price_ticks if buying else best < order.price_ticks
+            ):
+                break
+            level = opposite[best]
+            maker = level.head
+            if maker is None:
+                raise RuntimeError("Best price level has no resting orders.")
+            if order.participant_id is not None and order.participant_id == maker.participant_id:
+                prevented = True
+                logging.warning(
+                    "Self-cross prevented for %s against %s, expiring %d lots",
+                    order.order_id,
+                    maker.order_id,
+                    order.remaining_quantity,
+                )
+                break
 
-        if order.side is Side.BUY:
-            while order.remaining_quantity > 0 and self._ask_neg_prices:
-                best_ask = -self._ask_neg_prices[-1]
-                if order.order_type is OrderType.LIMIT and (
-                    order.price_ticks is None or best_ask > order.price_ticks
-                ):
-                    break
-                level = self._asks[best_ask]
-                while order.remaining_quantity > 0 and level.head is not None:
-                    maker = level.head
-                    fill_qty = min(order.remaining_quantity, maker.remaining_quantity)
-                    order.remaining_quantity -= fill_qty
-                    filled_total += fill_qty
-                    removed = level.reduce_head_quantity(fill_qty)
-                    if removed is not None:
-                        del self._orders_by_id[removed.order_id]
-                    trades.append(
-                        Trade(
-                            trade_id=trade_id_allocator(),
-                            timestamp=order.timestamp,
-                            symbol=self.symbol,
-                            price=ticks_to_price(best_ask),
-                            quantity=fill_qty,
-                            buy_order_id=order.order_id,
-                            sell_order_id=maker.order_id,
-                            maker_order_id=maker.order_id,
-                            taker_order_id=order.order_id,
-                            aggressor_side=Side.BUY.value,
-                        )
-                    )
-                if level.order_count == 0:
-                    self._remove_empty_level(Side.SELL, best_ask)
-        else:
-            while order.remaining_quantity > 0 and self._bid_prices:
-                best_bid = self._bid_prices[-1]
-                if order.order_type is OrderType.LIMIT and (
-                    order.price_ticks is None or best_bid < order.price_ticks
-                ):
-                    break
-                level = self._bids[best_bid]
-                while order.remaining_quantity > 0 and level.head is not None:
-                    maker = level.head
-                    fill_qty = min(order.remaining_quantity, maker.remaining_quantity)
-                    order.remaining_quantity -= fill_qty
-                    filled_total += fill_qty
-                    removed = level.reduce_head_quantity(fill_qty)
-                    if removed is not None:
-                        del self._orders_by_id[removed.order_id]
-                    trades.append(
-                        Trade(
-                            trade_id=trade_id_allocator(),
-                            timestamp=order.timestamp,
-                            symbol=self.symbol,
-                            price=ticks_to_price(best_bid),
-                            quantity=fill_qty,
-                            buy_order_id=maker.order_id,
-                            sell_order_id=order.order_id,
-                            maker_order_id=maker.order_id,
-                            taker_order_id=order.order_id,
-                            aggressor_side=Side.SELL.value,
-                        )
-                    )
-                if level.order_count == 0:
-                    self._remove_empty_level(Side.BUY, best_bid)
+            fill_qty = min(order.remaining_quantity, maker.remaining_quantity)
+            trade = Trade(
+                trade_id=_text(trade_id_allocator(), "trade_id"),
+                timestamp=order.timestamp,
+                symbol=self.symbol,
+                price=ticks_to_price(best),
+                quantity=fill_qty,
+                buy_order_id=order.order_id if buying else maker.order_id,
+                sell_order_id=maker.order_id if buying else order.order_id,
+                maker_order_id=maker.order_id,
+                taker_order_id=order.order_id,
+                aggressor_side=order.side.value,
+            )
+            self._last_seq = order.seq_num
+            order.remaining_quantity -= fill_qty
+            filled_total += fill_qty
+            if level.reduce_head_quantity(fill_qty) is not None:
+                del self._orders_by_id[maker.order_id]
+            if level.order_count == 0:
+                self._remove_empty_level(maker.side, best)
+            trades.append(trade)
 
         resting_qty = 0
         expired_qty = 0
         if order.remaining_quantity > 0:
-            if order.order_type is OrderType.LIMIT:
+            if order.order_type is OrderType.LIMIT and not prevented:
                 self._rest_order(order)
                 resting_qty = order.remaining_quantity
             else:
-                # Market orders never rest on the order book.
+                # Market and self-cross remainders never rest.
                 expired_qty = order.remaining_quantity
                 order.remaining_quantity = 0
 
+        self._last_seq = order.seq_num
         return OrderSubmissionResult(
             order_id=order.order_id,
             trades=tuple(trades),
@@ -398,7 +445,7 @@ class OrderBook:
 
     def cancel_order(self, order_id: str) -> BookOrder:
         """Remove a resting order from the book in O(1) queue unlink time."""
-        order = self._orders_by_id.pop(order_id, None)
+        order = self._orders_by_id.pop(_text(order_id, "order_id"), None)
         if order is None:
             raise KeyError(
                 f"Order {order_id!r} is not currently resting on the {self.symbol} book."
@@ -412,10 +459,12 @@ class OrderBook:
         return order
 
     def get_resting_order(self, order_id: str) -> BookOrder | None:
-        return self._orders_by_id.get(order_id)
+        return self._orders_by_id.get(_text(order_id, "order_id"))
 
     def get_depth_rows(self, max_levels: int | None = None) -> list[dict[str, object]]:
         """Return Level-2 book depth ordered high ask -> best ask, best bid -> low bid."""
+        if max_levels is not None:
+            _validate_positive_int(max_levels, "max_levels")
         rows: list[dict[str, object]] = []
 
         ask_ticks_best_first = [-neg for neg in reversed(self._ask_neg_prices)]
@@ -424,9 +473,7 @@ class OrderBook:
         # Display asks from highest price down to best ask (level 1).
         for level_num, price_ticks in reversed(list(enumerate(ask_ticks_best_first, start=1))):
             lvl = self._asks[price_ticks]
-            queue = " | ".join(
-                f"{o.order_id}({o.remaining_quantity})" for o in lvl.iter_orders()
-            )
+            queue = " | ".join(f"{o.order_id}({o.remaining_quantity})" for o in lvl.iter_orders())
             rows.append(
                 {
                     "symbol": self.symbol,
@@ -444,9 +491,7 @@ class OrderBook:
             bid_ticks_best_first = bid_ticks_best_first[:max_levels]
         for level_num, price_ticks in enumerate(bid_ticks_best_first, start=1):
             lvl = self._bids[price_ticks]
-            queue = " | ".join(
-                f"{o.order_id}({o.remaining_quantity})" for o in lvl.iter_orders()
-            )
+            queue = " | ".join(f"{o.order_id}({o.remaining_quantity})" for o in lvl.iter_orders())
             rows.append(
                 {
                     "symbol": self.symbol,
@@ -474,20 +519,20 @@ class OrderBook:
         if ask_rows:
             for r in ask_rows:
                 lines.append(
-                    f"{'ASK':<6} {int(r['level']):>3d} {float(r['price']):>10.2f} "
+                    f"{'ASK':<6} {int(r['level']):>3d} {r['price']:>10.4f} "
                     f"{int(r['total_quantity']):>7d} {int(r['order_count']):>4d}  {r['resting_orders']}"
                 )
         else:
             lines.append("  (no resting asks)")
 
-        spread_str = f"${self.spread:.2f}" if self.spread is not None else "-"
-        mid_str = f"${self.mid_price:.2f}" if self.mid_price is not None else "-"
+        spread_str = f"${self.spread:.4f}" if self.spread is not None else "-"
+        mid_str = f"${self.mid_price:.5f}" if self.mid_price is not None else "-"
         lines.append(f"{'--- SPREAD: ' + spread_str + '  |  MID: ' + mid_str + ' ---':^68}")
 
         if bid_rows:
             for r in bid_rows:
                 lines.append(
-                    f"{'BID':<6} {int(r['level']):>3d} {float(r['price']):>10.2f} "
+                    f"{'BID':<6} {int(r['level']):>3d} {r['price']:>10.4f} "
                     f"{int(r['total_quantity']):>7d} {int(r['order_count']):>4d}  {r['resting_orders']}"
                 )
         else:
@@ -540,10 +585,11 @@ class ExchangeSimulator:
         order_type: str | OrderType,
         symbol: str,
         quantity: int,
-        price: float | None = None,
+        price: Price | None = None,
         *,
         order_id: str | None = None,
         timestamp: str | None = None,
+        participant_id: str | None = None,
     ) -> OrderSubmissionResult:
         """Validate and process an incoming LIMIT or MARKET order."""
         parsed_side = Side.parse(side)
@@ -557,13 +603,17 @@ class ExchangeSimulator:
             price_ticks: int | None = price_to_ticks(price)
         else:
             if price is not None:
-                raise ValueError(
-                    f"MARKET orders must not specify a limit price; got {price!r}."
-                )
+                raise ValueError(f"MARKET orders must not specify a limit price; got {price!r}.")
             price_ticks = None
 
+        ts = (
+            _text(timestamp, "timestamp")
+            if timestamp is not None
+            else f"SEQ-{self._next_seq_num:04d}"
+        )
+        if participant_id is not None:
+            participant_id = _text(participant_id, "participant_id")
         allocated_id = self._allocate_order_id(order_id)
-        ts = timestamp if timestamp is not None else _utc_now_iso()
 
         order = BookOrder(
             order_id=allocated_id,
@@ -574,6 +624,7 @@ class ExchangeSimulator:
             quantity=valid_qty,
             remaining_quantity=valid_qty,
             timestamp=ts,
+            participant_id=participant_id,
             seq_num=self._next_seq_num,
         )
         self._seen_order_ids.add(allocated_id)
@@ -587,8 +638,11 @@ class ExchangeSimulator:
 
     def cancel_order(self, symbol: str, order_id: str) -> BookOrder:
         """Cancel a resting order on ``symbol``."""
-        book = self.get_book(symbol)
-        return book.cancel_order(order_id)
+        symbol = _validate_symbol(symbol)
+        order_id = _text(order_id, "order_id")
+        if symbol not in self._books:
+            raise KeyError(f"Order {order_id!r} is not currently resting on the {symbol} book.")
+        return self._books[symbol].cancel_order(order_id)
 
     def get_trade_log(self, symbol: str | None = None) -> list[Trade]:
         if symbol is None:
@@ -601,6 +655,8 @@ class ExchangeSimulator:
         symbol: str | None = None,
         max_levels: int | None = None,
     ) -> list[dict[str, object]]:
+        if max_levels is not None:
+            _validate_positive_int(max_levels, "max_levels")
         if symbol is not None:
             return self.get_book(symbol).get_depth_rows(max_levels=max_levels)
         rows: list[dict[str, object]] = []
@@ -619,16 +675,16 @@ class ExchangeSimulator:
         lines = [header, divider]
         for t in self._trades:
             lines.append(
-                f"{t.trade_id:<9} {t.timestamp:<20} {t.symbol:<6} {t.price:>9.2f} "
+                f"{t.trade_id:<9} {t.timestamp:<20} {t.symbol:<6} {t.price:>9.4f} "
                 f"{t.quantity:>6d} {t.buy_order_id:<9} {t.sell_order_id:<9} "
                 f"{t.maker_order_id:<9} {t.taker_order_id:<9} {t.aggressor_side}"
             )
         return "\n".join(lines)
 
     def format_all_books(self, max_levels: int = 10) -> str:
+        _validate_positive_int(max_levels, "max_levels")
         if not self._books:
             return "(no active order books)"
         return "\n\n".join(
-            self._books[sym].format_book_view(max_levels=max_levels)
-            for sym in sorted(self._books)
+            self._books[sym].format_book_view(max_levels=max_levels) for sym in sorted(self._books)
         )
