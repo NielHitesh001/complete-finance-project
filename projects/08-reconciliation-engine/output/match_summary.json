@@ -1,0 +1,35 @@
+{
+  "total_internal_records": 18,
+  "total_custodian_records": 19,
+  "matched_count": 12,
+  "break_count": 8,
+  "total_reconciled_items": 20,
+  "match_rate": 0.6,
+  "match_rate_pct": "60.00%",
+  "internal_match_rate": 0.666667,
+  "custodian_match_rate": 0.631579,
+  "breaks_by_type": {
+    "DUPLICATE_CUSTODIAN": 1,
+    "MISSING_AT_CUSTODIAN": 1,
+    "MISSING_INTERNAL": 1,
+    "NET_AMOUNT_MISMATCH": 1,
+    "PRICE_MISMATCH": 1,
+    "QUANTITY_MISMATCH": 1,
+    "SETTLEMENT_DATE_MISMATCH": 1,
+    "SIDE_OR_INSTRUMENT_MISMATCH": 1
+  },
+  "matched_trade_ids": [
+    "TRD-20261223-001",
+    "TRD-20261223-002",
+    "TRD-20261223-003",
+    "TRD-20261223-004",
+    "TRD-20261223-005",
+    "TRD-20261223-006",
+    "TRD-20261223-007",
+    "TRD-20261223-008",
+    "TRD-20261223-009",
+    "TRD-20261223-010",
+    "TRD-20261223-011",
+    "TRD-20261223-012"
+  ]
+}

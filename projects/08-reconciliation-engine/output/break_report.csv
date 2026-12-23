@@ -1,0 +1,9 @@
+break_id,trade_id,break_type,mismatched_fields,internal_value,custodian_value,amount_diff,details
+BRK-0001,TRD-20261223-005,DUPLICATE_CUSTODIAN,duplicate_key,,row=6 (BUY 80 NVDA @ 140.50),,Duplicate custodian trade_id row #6.
+BRK-0002,TRD-20261223-013,PRICE_MISMATCH,"price,net_amount",px=342.1000; net=34210.00,px=342.5000; net=34250.00,-40.00,"PRICE_MISMATCH on field(s): price, net_amount."
+BRK-0003,TRD-20261223-014,QUANTITY_MISMATCH,"quantity,net_amount",qty=100; net=30500.00,qty=120; net=36600.00,-6100.00,"QUANTITY_MISMATCH on field(s): quantity, net_amount."
+BRK-0004,TRD-20261223-015,NET_AMOUNT_MISMATCH,net_amount,net=22900.00,net=22915.00,-15.00,NET_AMOUNT_MISMATCH on field(s): net_amount.
+BRK-0005,TRD-20261223-016,SETTLEMENT_DATE_MISMATCH,settlement_date,settlement_date=2026-12-28,settlement_date=2026-12-24,+0.00,SETTLEMENT_DATE_MISMATCH on field(s): settlement_date.
+BRK-0006,TRD-20261223-017,SIDE_OR_INSTRUMENT_MISMATCH,side,side=BUY,side=SELL,+0.00,SIDE_OR_INSTRUMENT_MISMATCH on field(s): side.
+BRK-0007,TRD-20261223-018,MISSING_AT_CUSTODIAN,record_missing,BUY 70 AAPL @ 342.30 (net=23961.00),MISSING,,Present internally but missing from custodian file.
+BRK-0008,TRD-20261223-019,MISSING_INTERNAL,record_missing,MISSING,BUY 200 TLT @ 92.00 (net=18400.00),,Present at custodian but unrecorded internally.
