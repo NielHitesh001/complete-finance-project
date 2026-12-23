@@ -1,0 +1,126 @@
+{
+  "data_type": "SYNTHETIC_SAMPLE",
+  "description": "Clearly-labeled synthetic order lifecycle events exercising NEW, PARTIALLY_FILLED, FILLED, and CANCELLED states.",
+  "events": [
+    {
+      "action": "submit",
+      "order_id": "ORD-0001",
+      "side": "BUY",
+      "symbol": "AAPL",
+      "quantity": 100,
+      "price": 342.0,
+      "timestamp": "2026-12-23T09:30:01Z",
+      "note": "Initial buy limit order"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0002",
+      "side": "SELL",
+      "symbol": "MSFT",
+      "quantity": 50,
+      "price": 458.0,
+      "timestamp": "2026-12-23T09:30:05Z",
+      "note": "Initial sell limit order"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0003",
+      "side": "BUY",
+      "symbol": "JPM",
+      "quantity": 200,
+      "price": 305.0,
+      "timestamp": "2026-12-23T09:30:10Z",
+      "note": "Initial buy limit order"
+    },
+    {
+      "action": "fill",
+      "order_id": "ORD-0001",
+      "fill_quantity": 40,
+      "fill_price": 341.5,
+      "timestamp": "2026-12-23T09:31:00Z",
+      "note": "First partial fill"
+    },
+    {
+      "action": "fill",
+      "order_id": "ORD-0002",
+      "fill_quantity": 50,
+      "fill_price": 458.25,
+      "timestamp": "2026-12-23T09:31:12Z",
+      "note": "Direct full fill"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0004",
+      "side": "SELL",
+      "symbol": "GLD",
+      "quantity": 120,
+      "price": 332.0,
+      "timestamp": "2026-12-23T09:31:30Z",
+      "note": "Initial sell limit order"
+    },
+    {
+      "action": "fill",
+      "order_id": "ORD-0003",
+      "fill_quantity": 75,
+      "fill_price": 304.8,
+      "timestamp": "2026-12-23T09:32:00Z",
+      "note": "First partial fill"
+    },
+    {
+      "action": "fill",
+      "order_id": "ORD-0004",
+      "fill_quantity": 30,
+      "fill_price": 332.1,
+      "timestamp": "2026-12-23T09:32:18Z",
+      "note": "Partial fill before cancel"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0005",
+      "side": "BUY",
+      "symbol": "NVDA",
+      "quantity": 150,
+      "price": 140.0,
+      "timestamp": "2026-12-23T09:32:45Z",
+      "note": "Resting open buy order"
+    },
+    {
+      "action": "submit",
+      "order_id": "ORD-0006",
+      "side": "SELL",
+      "symbol": "AAPL",
+      "quantity": 80,
+      "price": 345.0,
+      "timestamp": "2026-12-23T09:33:00Z",
+      "note": "Initial sell limit order"
+    },
+    {
+      "action": "fill",
+      "order_id": "ORD-0001",
+      "fill_quantity": 60,
+      "fill_price": 341.8,
+      "timestamp": "2026-12-23T09:33:25Z",
+      "note": "Final fill completes order"
+    },
+    {
+      "action": "fill",
+      "order_id": "ORD-0003",
+      "fill_quantity": 50,
+      "fill_price": 304.9,
+      "timestamp": "2026-12-23T09:34:00Z",
+      "note": "Second partial fill"
+    },
+    {
+      "action": "cancel",
+      "order_id": "ORD-0004",
+      "reason": "Trader cancelled remaining 90 shares",
+      "timestamp": "2026-12-23T09:34:30Z"
+    },
+    {
+      "action": "cancel",
+      "order_id": "ORD-0006",
+      "reason": "Trader withdrew unfilled order",
+      "timestamp": "2026-12-23T09:35:00Z"
+    }
+  ]
+}
