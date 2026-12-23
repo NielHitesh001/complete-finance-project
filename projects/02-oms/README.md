@@ -31,7 +31,7 @@ Default input: [`data/sample_order_events.json`](data/sample_order_events.json)
   14 lifecycle events (`submit`, `fill`, `cancel`) exercising every order state
   and valid transition. Not real trading records.
 
-## Outputs
+## Output
 
 Running `python src/run.py` prints both tables to the console and writes:
 

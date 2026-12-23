@@ -11,12 +11,14 @@ import argparse
 from collections import Counter
 import csv
 import json
+import logging
+from decimal import Decimal
 from pathlib import Path
 from typing import Mapping, Sequence
 
-try:
-    from src.oms import OrderManagementSystem
-except ModuleNotFoundError:
+if __package__:
+    from .oms import OrderManagementSystem
+else:
     from oms import OrderManagementSystem
 
 
@@ -56,41 +58,43 @@ def replay_events(
     events: Sequence[Mapping[str, object]],
 ) -> None:
     """Replay submit, fill, and cancel events in sequence through ``oms``."""
+    if not isinstance(oms, OrderManagementSystem):
+        raise ValueError("Expected an OMS instance.")
+    if not isinstance(events, (list, tuple)) or not events:
+        raise ValueError("Expected a nonempty events array.")
     for idx, event in enumerate(events, start=1):
-        action = str(event.get("action", "")).strip().lower()
-        timestamp = event.get("timestamp")
-        ts_str = str(timestamp) if timestamp is not None else None
-        note = str(event.get("note", ""))
-
-        if action == "submit":
-            oms.submit_order(
-                side=str(event["side"]),
-                symbol=str(event["symbol"]),
-                quantity=int(event["quantity"]),
-                price=float(event["price"]),
-                order_id=str(event["order_id"]) if event.get("order_id") is not None else None,
-                timestamp=ts_str,
-                note=note,
-            )
-        elif action == "fill":
-            oms.record_fill(
-                order_id=str(event["order_id"]),
-                fill_quantity=int(event["fill_quantity"]),
-                fill_price=float(event["fill_price"]),
-                timestamp=ts_str,
-                note=note,
-            )
-        elif action == "cancel":
-            oms.cancel_order(
-                order_id=str(event["order_id"]),
-                reason=str(event.get("reason", note)),
-                timestamp=ts_str,
-            )
-        else:
-            raise ValueError(
-                f"Unsupported event action {action!r} at event index {idx}. "
-                "Expected 'submit', 'fill', or 'cancel'."
-            )
+        try:
+            if not isinstance(event, Mapping) or not isinstance(event.get("action"), str):
+                raise ValueError("Expected an event object with a text action.")
+            action = event["action"].strip().lower()
+            timestamp = event.get("timestamp")
+            note = event.get("note", "")
+            if action == "submit":
+                oms.submit_order(
+                    event["side"],
+                    event["symbol"],
+                    event["quantity"],
+                    event["price"],
+                    order_id=event.get("order_id"),
+                    timestamp=timestamp,
+                    note=note,
+                )
+            elif action == "fill":
+                oms.record_fill(
+                    event["order_id"],
+                    event["fill_quantity"],
+                    event["fill_price"],
+                    timestamp=timestamp,
+                    note=note,
+                )
+            elif action == "cancel":
+                oms.cancel_order(
+                    event["order_id"], reason=event.get("reason", note), timestamp=timestamp
+                )
+            else:
+                raise ValueError(f"Unsupported action {action!r}.")
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"Event {idx}: {exc}") from exc
 
 
 def _write_csv(
@@ -124,11 +128,14 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args) -> None:
     events_path = Path(args.events)
-    payload = json.loads(events_path.read_text(encoding="utf-8"))
-    data_type = str(payload.get("data_type", "UNKNOWN"))
+    payload = json.loads(events_path.read_text(encoding="utf-8"), parse_float=Decimal)
+    if not isinstance(payload, dict) or "events" not in payload:
+        raise ValueError("Expected a JSON object with events.")
+    data_type = payload.get("data_type", "UNKNOWN")
+    if not isinstance(data_type, str):
+        raise ValueError("data_type must be text.")
     events = payload["events"]
 
     oms = OrderManagementSystem()
@@ -144,9 +151,7 @@ def main() -> None:
     _write_csv(audit_path, AUDIT_COLUMNS, audit_rows)
 
     if "SYNTHETIC" in data_type.upper():
-        print("=" * 72)
-        print("NOTICE: SYNTHETIC SAMPLE ORDER DATA — NOT REAL TRADING RECORDS")
-        print("=" * 72)
+        logging.warning("Synthetic sample order data")
 
     state_counts = Counter(row["state"] for row in blotter_rows)
     print("Project 2 — Order Management System (OMS)")
@@ -169,6 +174,18 @@ def main() -> None:
     print()
     print(f"Saved order blotter : {blotter_path.resolve()}")
     print(f"Saved audit log     : {audit_path.resolve()}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Replaying %s into %s", args.events, args.output_dir)
+    try:
+        _run(args)
+    except (ValueError, OSError, csv.Error) as exc:
+        logging.error("Replay failed: %s", exc)
+        raise SystemExit(1) from None
+    logging.info("Replay complete")
 
 
 if __name__ == "__main__":

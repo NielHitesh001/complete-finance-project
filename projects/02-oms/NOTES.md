@@ -78,3 +78,18 @@ writing to the audit log — so bad events never corrupt state.
    - State becomes `FILLED` (`100` filled, `0` remaining).
    - Weighted average price = `(40 * 341.50 + 60 * 341.80) / 100 = 341.68`.
    - Audit log row: `PARTIALLY_FILLED -> FILLED`.
+
+## Replay conventions and limitations
+
+Prices use Decimal and exact limit comparisons. Python floats are accepted
+as their decimal string representations for compatibility. JSON decimals
+are read directly. The weighted average uses executed quantities. Reports
+round prices to four decimals without rounding the stored execution totals.
+Quantity is limited to 100 digits and price to 100 whole and 40 fractional
+digits so fill notionals accumulate exactly in the fixed decimal context.
+
+Order reads return immutable snapshots. A fill or cancel creates a new
+snapshot. Events execute in input order, and missing timestamps use the
+audit sequence as a label. Future events never affect earlier audit rows.
+The model is sequential and in-memory. A rejected event preserves state,
+and replay stops at that event while keeping earlier accepted events.

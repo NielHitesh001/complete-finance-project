@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from decimal import Decimal
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
@@ -120,7 +121,7 @@ def test_cancel_from_new_and_partially_filled_preserves_prior_execution() -> Non
     assert cancelled_partial.state is OrderState.CANCELLED
     assert cancelled_partial.filled_quantity == 30
     assert cancelled_partial.remaining_quantity == 90
-    assert cancelled_partial.avg_fill_price == pytest.approx(332.10)
+    assert cancelled_partial.avg_fill_price == Decimal("332.10")
 
     part_log = oms.get_audit_log(order_id="O_PART")
     assert [(e.previous_state, e.new_state) for e in part_log] == [
@@ -229,7 +230,7 @@ def test_replay_sample_events_end_to_end() -> None:
         "ORD-0005": "NEW",
         "ORD-0006": "CANCELLED",
     }
-    assert oms.get_order("ORD-0001").avg_fill_price == pytest.approx(341.68)
+    assert oms.get_order("ORD-0001").avg_fill_price == Decimal("341.68")
     assert oms.get_order("ORD-0003").remaining_quantity == 75
     assert oms.get_order("ORD-0004").filled_quantity == 30
     assert len(oms.get_audit_log()) == len(payload["events"])
@@ -238,3 +239,37 @@ def test_replay_sample_events_end_to_end() -> None:
     # Check formatting helpers return non-empty tabular text.
     assert "ORD-0001" in oms.format_blotter_table()
     assert "ORDER_CANCELLED" in oms.format_audit_table()
+
+
+def test_decimal_weighted_average_and_exact_limit():
+    oms = OrderManagementSystem()
+    order = oms.submit_order("BUY", "X", 3, Decimal("1.0000000001"))
+    with pytest.raises(ValueError, match="Limit price"):
+        oms.record_fill(order.order_id, 1, Decimal("1.0000000002"))
+    oms.record_fill(order.order_id, 2, Decimal("0.925"))
+    final = oms.record_fill(order.order_id, 1, Decimal("1.00"))
+    assert final.avg_fill_price == Decimal("0.95")
+    assert final.total_fill_notional == Decimal("2.85")
+
+
+def test_audit_sequence_and_order_snapshots_stay_immutable():
+    oms = OrderManagementSystem()
+    opening = oms.submit_order("SELL", "X", 4, 1)
+    with pytest.raises(FrozenInstanceError):
+        opening.filled_quantity = 3
+    oms.record_fill(opening.order_id, 1, 2)
+    cancelled = oms.cancel_order(opening.order_id)
+    assert opening.filled_quantity == 0
+    assert (cancelled.filled_quantity, cancelled.remaining_quantity) == (1, 3)
+    assert [e.timestamp for e in oms.get_audit_log()] == ["SEQ-0001", "SEQ-0002", "SEQ-0003"]
+
+
+@pytest.mark.parametrize("qty", [True, 1.5, 0, -1, "2", None])
+def test_replay_rejects_bad_quantity_at_original_event(qty):
+    oms = OrderManagementSystem()
+    with pytest.raises(ValueError, match="Event 1.*quantity"):
+        replay_events(
+            oms, [{"action": "submit", "side": "BUY", "symbol": "X", "quantity": qty, "price": 1}]
+        )
+    assert oms.get_audit_log() == []
+    assert oms.submit_order("BUY", "X", 1, 1).order_id == "ORD-0001"

@@ -9,13 +9,12 @@ Core OMS uses Python standard library only.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass, replace
+from decimal import Context, Decimal, InvalidOperation, localcontext
 from enum import Enum
-import math
 
 
-LIMIT_PRICE_TOLERANCE = 1e-9
+PRICE_CONTEXT = Context(prec=256)
 
 
 class OrderSide(str, Enum):
@@ -34,9 +33,7 @@ class OrderSide(str, Enum):
         try:
             return cls(normalized)
         except ValueError as exc:
-            raise ValueError(
-                f"Order side must be 'BUY' or 'SELL'; got {value!r}."
-            ) from exc
+            raise ValueError(f"Order side must be 'BUY' or 'SELL'; got {value!r}.") from exc
 
 
 class OrderState(str, Enum):
@@ -58,9 +55,7 @@ class OrderState(str, Enum):
             return cls(normalized)
         except ValueError as exc:
             valid = ", ".join(s.value for s in cls)
-            raise ValueError(
-                f"Invalid order state {value!r}. Expected one of: {valid}."
-            ) from exc
+            raise ValueError(f"Invalid order state {value!r}. Expected one of: {valid}.") from exc
 
 
 class InvalidOrderTransitionError(ValueError):
@@ -87,31 +82,45 @@ ALLOWED_TRANSITIONS: dict[OrderState, frozenset[OrderState]] = {
 }
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _validate_positive_int(value: int, field_name: str) -> int:
-    # Explicitly reject booleans because bool is a subclass of int in Python.
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(f"{field_name} must be a positive integer; got {value!r}.")
+    if type(value) is not int or not 0 < value < 10**100:
+        raise ValueError(f"{field_name} must be a positive integer of at most 100 digits.")
     return value
 
 
-def _validate_positive_price(value: float, field_name: str) -> float:
-    if isinstance(value, bool):
-        raise ValueError(f"{field_name} must be a finite positive number; got {value!r}.")
+def _validate_positive_price(value, field_name: str) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal, str)):
+        raise ValueError(f"{field_name} must be a finite positive decimal price.")
     try:
-        numeric = float(value)
-    except (TypeError, ValueError) as exc:
+        numeric = Decimal(str(value))
+    except (ValueError, InvalidOperation) as exc:
+        raise ValueError(f"Invalid {field_name}: expected a decimal price.") from exc
+    if (
+        not numeric.is_finite()
+        or numeric <= 0
+        or numeric.adjusted() >= 100
+        or numeric.as_tuple().exponent < -40
+    ):
         raise ValueError(
-            f"{field_name} must be a finite positive number; got {value!r}."
-        ) from exc
-    if not math.isfinite(numeric) or numeric <= 0.0:
-        raise ValueError(
-            f"{field_name} must be a finite positive number; got {value!r}."
+            f"{field_name} must be positive with at most 100 whole and 40 decimal digits."
         )
     return numeric
+
+
+def _display_price(value: Decimal) -> Decimal:
+    with localcontext(PRICE_CONTEXT):
+        rounded = round(value, 4).normalize()
+        return (
+            rounded.quantize(Decimal("0.0"))
+            if rounded == rounded.to_integral_value()
+            else Decimal(format(rounded, "f"))
+        )
+
+
+def _text(value, name):
+    if not isinstance(value, str):
+        raise ValueError(f"{name} must be text.")
+    return value
 
 
 def _validate_symbol(value: str) -> str:
@@ -120,7 +129,7 @@ def _validate_symbol(value: str) -> str:
     return value.strip().upper()
 
 
-@dataclass
+@dataclass(frozen=True)
 class Order:
     """Represents a single trader order tracked by the OMS."""
 
@@ -128,10 +137,10 @@ class Order:
     side: OrderSide
     symbol: str
     quantity: int
-    price: float
+    price: Decimal
     state: OrderState = OrderState.NEW
     filled_quantity: int = 0
-    total_fill_notional: float = 0.0
+    total_fill_notional: Decimal = Decimal(0)
     created_at: str = ""
     updated_at: str = ""
 
@@ -140,10 +149,11 @@ class Order:
         return self.quantity - self.filled_quantity
 
     @property
-    def avg_fill_price(self) -> float | None:
+    def avg_fill_price(self) -> Decimal | None:
         if self.filled_quantity == 0:
             return None
-        return self.total_fill_notional / self.filled_quantity
+        with localcontext(PRICE_CONTEXT):
+            return self.total_fill_notional / self.filled_quantity
 
     def to_blotter_row(self) -> dict[str, object]:
         avg = self.avg_fill_price
@@ -152,11 +162,11 @@ class Order:
             "symbol": self.symbol,
             "side": self.side.value,
             "quantity": self.quantity,
-            "limit_price": round(self.price, 4),
+            "limit_price": _display_price(self.price),
             "state": self.state.value,
             "filled_quantity": self.filled_quantity,
             "remaining_quantity": self.remaining_quantity,
-            "avg_fill_price": round(avg, 4) if avg is not None else None,
+            "avg_fill_price": _display_price(avg) if avg is not None else None,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -175,7 +185,7 @@ class AuditEntry:
     previous_state: str | None
     new_state: str
     fill_quantity: int
-    fill_price: float | None
+    fill_price: Decimal | None
     filled_quantity: int
     remaining_quantity: int
     note: str
@@ -192,6 +202,13 @@ class OrderManagementSystem:
         self._audit_log: list[AuditEntry] = []
         self._next_order_num: int = 1
         self._next_seq_id: int = 1
+
+    def _timestamp(self, timestamp):
+        if timestamp is None:
+            return f"SEQ-{self._next_seq_id:04d}"
+        if not _text(timestamp, "timestamp").strip():
+            raise ValueError("timestamp must be nonempty.")
+        return timestamp
 
     def _allocate_order_id(self, requested_id: str | None) -> str:
         if requested_id is None:
@@ -216,7 +233,7 @@ class OrderManagementSystem:
         new_state: OrderState,
         timestamp: str,
         fill_quantity: int = 0,
-        fill_price: float | None = None,
+        fill_price: Decimal | None = None,
         note: str = "",
     ) -> AuditEntry:
         entry = AuditEntry(
@@ -229,7 +246,7 @@ class OrderManagementSystem:
             previous_state=previous_state.value if previous_state is not None else None,
             new_state=new_state.value,
             fill_quantity=fill_quantity,
-            fill_price=round(fill_price, 4) if fill_price is not None else None,
+            fill_price=_display_price(fill_price) if fill_price is not None else None,
             filled_quantity=order.filled_quantity,
             remaining_quantity=order.remaining_quantity,
             note=note,
@@ -243,7 +260,7 @@ class OrderManagementSystem:
         side: str | OrderSide,
         symbol: str,
         quantity: int,
-        price: float,
+        price: Decimal,
         *,
         order_id: str | None = None,
         timestamp: str | None = None,
@@ -254,8 +271,9 @@ class OrderManagementSystem:
         cleaned_symbol = _validate_symbol(symbol)
         valid_qty = _validate_positive_int(quantity, "quantity")
         valid_price = _validate_positive_price(price, "price")
+        ts = self._timestamp(timestamp)
+        _text(note, "note")
         allocated_id = self._allocate_order_id(order_id)
-        ts = timestamp if timestamp is not None else _utc_now_iso()
 
         order = Order(
             order_id=allocated_id,
@@ -265,7 +283,7 @@ class OrderManagementSystem:
             price=valid_price,
             state=OrderState.NEW,
             filled_quantity=0,
-            total_fill_notional=0.0,
+            total_fill_notional=Decimal(0),
             created_at=ts,
             updated_at=ts,
         )
@@ -282,6 +300,7 @@ class OrderManagementSystem:
 
     def get_order(self, order_id: str) -> Order:
         """Return the tracked Order for ``order_id`` or raise KeyError."""
+        _text(order_id, "order_id")
         if order_id not in self._orders:
             raise KeyError(f"Unknown order_id: {order_id!r}.")
         return self._orders[order_id]
@@ -290,7 +309,7 @@ class OrderManagementSystem:
         self,
         order_id: str,
         fill_quantity: int,
-        fill_price: float,
+        fill_price: Decimal,
         *,
         timestamp: str | None = None,
         note: str = "",
@@ -317,15 +336,15 @@ class OrderManagementSystem:
                 f"{valid_fill_qty} exceeds remaining_quantity {order.remaining_quantity}."
             )
 
-        if order.side is OrderSide.BUY and valid_fill_price > order.price + LIMIT_PRICE_TOLERANCE:
+        if order.side is OrderSide.BUY and valid_fill_price > order.price:
             raise ValueError(
                 f"Limit price violation for BUY order {order.order_id}: fill_price "
-                f"{valid_fill_price:.4f} exceeds limit price {order.price:.4f}."
+                f"{valid_fill_price} exceeds limit price {order.price}."
             )
-        if order.side is OrderSide.SELL and valid_fill_price < order.price - LIMIT_PRICE_TOLERANCE:
+        if order.side is OrderSide.SELL and valid_fill_price < order.price:
             raise ValueError(
                 f"Limit price violation for SELL order {order.order_id}: fill_price "
-                f"{valid_fill_price:.4f} is below limit price {order.price:.4f}."
+                f"{valid_fill_price} is below limit price {order.price}."
             )
 
         target_state = (
@@ -340,16 +359,20 @@ class OrderManagementSystem:
             )
 
         previous_state = order.state
-        ts = timestamp if timestamp is not None else _utc_now_iso()
-        order.filled_quantity += valid_fill_qty
-        order.total_fill_notional += valid_fill_qty * valid_fill_price
-        order.state = target_state
-        order.updated_at = ts
+        ts = self._timestamp(timestamp)
+        _text(note, "note")
+        with localcontext(PRICE_CONTEXT):
+            order = replace(
+                order,
+                filled_quantity=order.filled_quantity + valid_fill_qty,
+                total_fill_notional=order.total_fill_notional + valid_fill_qty * valid_fill_price,
+                state=target_state,
+                updated_at=ts,
+            )
+        self._orders[order_id] = order
 
         event_type = (
-            "ORDER_FILLED"
-            if target_state is OrderState.FILLED
-            else "ORDER_PARTIALLY_FILLED"
+            "ORDER_FILLED" if target_state is OrderState.FILLED else "ORDER_PARTIALLY_FILLED"
         )
         self._append_audit(
             order=order,
@@ -380,9 +403,10 @@ class OrderManagementSystem:
             )
 
         previous_state = order.state
-        ts = timestamp if timestamp is not None else _utc_now_iso()
-        order.state = OrderState.CANCELLED
-        order.updated_at = ts
+        ts = self._timestamp(timestamp)
+        _text(reason, "reason")
+        order = replace(order, state=OrderState.CANCELLED, updated_at=ts)
+        self._orders[order_id] = order
 
         note = reason or (
             f"Cancelled remaining {order.remaining_quantity} shares"
@@ -422,6 +446,7 @@ class OrderManagementSystem:
         """Return a shallow copy of immutable audit entries (optionally per order)."""
         if order_id is None:
             return list(self._audit_log)
+        _text(order_id, "order_id")
         return [entry for entry in self._audit_log if entry.order_id == order_id]
 
     def format_blotter_table(self) -> str:
@@ -437,14 +462,10 @@ class OrderManagementSystem:
         divider = "-" * len(header)
         lines = [header, divider]
         for row in rows:
-            avg_px = (
-                f"{float(row['avg_fill_price']):.2f}"
-                if row["avg_fill_price"] is not None
-                else "-"
-            )
+            avg_px = f"{row['avg_fill_price']:.2f}" if row["avg_fill_price"] is not None else "-"
             lines.append(
                 f"{row['order_id']:<10} {row['symbol']:<7} {row['side']:<5} "
-                f"{int(row['quantity']):>6d} {float(row['limit_price']):>9.2f} "
+                f"{int(row['quantity']):>6d} {row['limit_price']:>9.2f} "
                 f"{int(row['filled_quantity']):>7d} {int(row['remaining_quantity']):>6d} "
                 f"{avg_px:>9} {row['state']:<17} {row['updated_at']}"
             )
