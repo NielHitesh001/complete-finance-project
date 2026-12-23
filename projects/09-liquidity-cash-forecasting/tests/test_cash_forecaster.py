@@ -73,12 +73,17 @@ def test_stress_scenario_ordering_and_funding_need_identity() -> None:
     for r in results:
         expected_bal = r.starting_balance + np.cumsum(r.inflows - r.outflows)
         np.testing.assert_allclose(r.balances, expected_bal, atol=1e-6)
-        assert r.cash_need_vs_buffer == pytest.approx(max(0.0, buffer_amt - r.min_balance), abs=1e-6)
+        assert r.cash_need_vs_buffer == pytest.approx(
+            max(0.0, buffer_amt - r.min_balance), abs=1e-6
+        )
         assert r.cash_deficit_below_zero == pytest.approx(max(0.0, -r.min_balance), abs=1e-6)
 
     assert by_name["receivables_delay"].min_balance < by_name["baseline"].min_balance
     assert by_name["funding_runoff_surge"].min_balance < by_name["baseline"].min_balance
-    assert by_name["combined_liquidity_crisis"].min_balance < by_name["funding_runoff_surge"].min_balance
+    assert (
+        by_name["combined_liquidity_crisis"].min_balance
+        < by_name["funding_runoff_surge"].min_balance
+    )
 
     # Adding cash_need_vs_buffer to starting balance eliminates buffer breach.
     extreme = by_name["combined_liquidity_crisis"]
@@ -120,7 +125,9 @@ def test_validation_errors(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="At least 28"):
         cf.load_and_validate_cash_history(p_short)
 
-    good_df = cf.load_and_validate_cash_history(PROJECT_ROOT / "data" / "synthetic_cash_history.csv")
+    good_df = cf.load_and_validate_cash_history(
+        PROJECT_ROOT / "data" / "synthetic_cash_history.csv"
+    )
     with pytest.raises(ValueError, match="horizon_days"):
         cf.forecast_cash_flows(good_df, horizon_days=0)
 
@@ -135,3 +142,43 @@ def test_plot_cash_forecast_writes_valid_png(tmp_path: Path) -> None:
     data = saved.read_bytes()
     assert data.startswith(b"\x89PNG\r\n\x1a\n")
     assert len(data) > 10_000
+
+
+def test_innovations_accumulate_with_geometric_weights():
+    # Innovations of SD 2 load with coefficients 1, 1+.5, 1+.5+.25.
+    assert cf._cumulative_ar1_std(0.5, 2, 3) == pytest.approx([2, np.sqrt(13), np.sqrt(25.25)])
+
+
+def test_named_shock_is_applied_on_fifth_day_only():
+    from dataclasses import replace
+
+    history = cf.generate_synthetic_cash_history()
+    base = cf.forecast_cash_flows(history)
+    base = replace(base, starting_balance=100, inflows=np.full(30, 10.0), outflows=np.full(30, 5.0))
+    scenario = cf.StressScenarioSpec("test", "Test", 1, 2, 5, 120)
+    (result,) = cf.run_stress_scenarios(base, [scenario], min_liquidity_buffer=80)
+    assert result.balances[:4].tolist() == [100] * 4
+    assert (
+        result.ending_balance,
+        result.first_buffer_breach_day,
+        result.survival_horizon_days,
+    ) == (-20, 5, 4)
+    assert (result.cash_need_vs_buffer, result.cash_deficit_below_zero) == (100, 20)
+
+
+def test_explicit_cutoff_matches_chronological_prefix():
+    history = cf.generate_synthetic_cash_history()
+    expected = cf.forecast_cash_flows(history.iloc[:90])
+    history.loc[90:, "inflows"] = np.nan
+    as_of = history.iloc[89]["date"]
+    result = cf.forecast_cash_flows(history, as_of=as_of)
+    assert result.dates.equals(expected.dates)
+    assert len(result.dates) == 30
+    assert result.dates[0] == pd.Timestamp(as_of) + pd.Timedelta(days=1)
+    np.testing.assert_array_equal(result.balances, expected.balances)
+
+
+@pytest.mark.parametrize("length", [1, 29, 31, True, 30.0])
+def test_requires_exact_30_calendar_days(length):
+    with pytest.raises(ValueError, match="horizon_days"):
+        cf.forecast_cash_flows(cf.generate_synthetic_cash_history(), horizon_days=length)

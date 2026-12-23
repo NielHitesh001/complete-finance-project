@@ -33,7 +33,7 @@ Default input: [`data/synthetic_cash_history.csv`](data/synthetic_cash_history.c
 | `funding_runoff_surge` | `90%` | `120%` | `\$750k` Day 5 |
 | `combined_liquidity_crisis` | `60%` | `130%` | `\$900k` Day 3 |
 
-## Outputs
+## Output
 
 Running `python src/run.py` prints the stress summary table and writes:
 
@@ -51,7 +51,7 @@ python src/run.py
 # Or as a module:
 python -m src.run
 
-# Optional custom CSV / horizon / minimum buffer
+# Optional custom CSV and minimum buffer
 python src/run.py --input path/to/cash.csv --horizon 30 --min-buffer 1000000
 
 # Run offline unit tests

@@ -35,8 +35,24 @@ bad months using three questions:
 
 - **First Buffer Breach Day:** the first day projected cash drops below our
   minimum safety buffer (`\$1.00M`).
-- **Survival Horizon:** how many days the company stays above **`\$0`** before
+- **Survival Horizon:** how many days the company stays at or above **`\$0`** before
   running out of cash entirely.
 - **30-Day Cash Need vs. Buffer:** `max(0, Min Buffer − Minimum 30d Balance)` —
   exactly how much credit-line draw or extra liquidity is needed today to
   survive that scenario without ever breaching the safety buffer.
+
+## 4. Cutoff, input and precision decisions
+
+The 30 calendar dates start immediately after the last observed close.
+Pass an observed `as_of` date to recreate a historical forecast. Only rows
+through that date enter estimation. Calendar features use the weekday and
+payday flags known in advance. There is no scaler or fit on the holdout.
+
+History amounts must be whole cents, within a trillion dollars, and reconcile
+exactly as integer cents. The first close anchors the series because its
+previous balance is unavailable. Model fitting and forecast balances retain
+floating-point precision, and CSV display rounds to cents. The confidence
+band estimates cumulative innovation uncertainty conditional on the fitted
+model, without estimating coefficient uncertainty. The stress scenarios
+apply fixed multipliers before adding any one-off outflow on its specified
+one-based day. Negative balances flag projected funding deficits.

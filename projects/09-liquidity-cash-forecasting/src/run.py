@@ -9,19 +9,21 @@ Loads daily historical cash inflows, outflows, and balances, forecasts the next
 from __future__ import annotations
 
 import argparse
+import csv
+import logging
 from pathlib import Path
 
 import pandas as pd
 
-try:
-    from src.cash_forecaster import (
+if __package__:
+    from .cash_forecaster import (
         DEFAULT_SCENARIOS,
         forecast_cash_flows,
         load_and_validate_cash_history,
         plot_cash_forecast,
         run_stress_scenarios,
     )
-except ModuleNotFoundError:
+else:
     from cash_forecaster import (
         DEFAULT_SCENARIOS,
         forecast_cash_flows,
@@ -45,6 +47,7 @@ def _parse_args() -> argparse.Namespace:
         "--horizon",
         type=int,
         default=30,
+        choices=(30,),
         help="Forecast horizon in calendar days (default: 30).",
     )
     parser.add_argument(
@@ -61,11 +64,13 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = _parse_args()
+def _run(args) -> None:
     input_path = Path(args.input)
     history_df = load_and_validate_cash_history(input_path)
 
+    logging.info(
+        "Loaded %d daily records, 30-day forecast, buffer %s", len(history_df), args.min_buffer
+    )
     baseline = forecast_cash_flows(history_df, horizon_days=args.horizon)
     scenario_results = run_stress_scenarios(
         baseline,
@@ -82,9 +87,11 @@ def main() -> None:
     pd.DataFrame(all_rows).to_csv(csv_path, index=False)
     saved_chart = plot_cash_forecast(history_df, baseline, scenario_results, chart_path)
 
-    print("=" * 76)
-    print("NOTICE: 100% SYNTHETIC TREASURY CASH HISTORY — NOT REAL COMPANY RECORDS")
-    print("=" * 76)
+    if (
+        input_path.resolve()
+        == Path(__file__).resolve().parent.parent / "data/synthetic_cash_history.csv"
+    ):
+        logging.warning("Synthetic treasury sample")
     print("Project 9 — Liquidity and Cash Forecasting (30-Day Horizon)")
     print("-" * 76)
     print(f"Input file        : {input_path.resolve()} ({len(history_df)} historical days)")
@@ -112,6 +119,18 @@ def main() -> None:
     print()
     print(f"Saved stress scenarios CSV : {csv_path.resolve()}")
     print(f"Saved cash forecast chart  : {saved_chart}")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    args = _parse_args()
+    logging.info("Starting cash forecast for %s", args.input)
+    try:
+        _run(args)
+    except (ValueError, OSError, RuntimeError, ArithmeticError, csv.Error) as exc:
+        logging.error("Forecast failed: %s", exc)
+        raise SystemExit(1) from None
+    logging.info("Forecast complete")
 
 
 if __name__ == "__main__":

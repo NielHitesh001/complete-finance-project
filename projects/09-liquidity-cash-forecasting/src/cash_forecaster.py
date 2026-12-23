@@ -12,7 +12,10 @@ minimum projected balance, first buffer-breach day, survival horizon, and
 
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Sequence
 
@@ -153,6 +156,34 @@ def _build_design_matrix(dates: pd.DatetimeIndex, time_index: np.ndarray) -> np.
     return np.column_stack(cols)
 
 
+def _calendar(value):
+    if isinstance(value, str):
+        try:
+            if date.fromisoformat(value).isoformat() == value:
+                return pd.Timestamp(value)
+        except ValueError:
+            pass
+    elif isinstance(value, (pd.Timestamp, date)) and not pd.isna(value):
+        ts = pd.Timestamp(value)
+        if ts.tz is None and ts == ts.normalize():
+            return ts
+    raise ValueError("Expected a timezone-free YYYY-MM-DD date.")
+
+
+def _finite(value, label, minimum=None):
+    if isinstance(value, (bool, np.bool_)) or not isinstance(
+        value, (int, float, np.integer, np.floating)
+    ):
+        raise ValueError(f"{label} must be numeric.")
+    try:
+        result = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{label} exceeds numeric range.") from exc
+    if not np.isfinite(result) or abs(result) > 1e100 or (minimum is not None and result < minimum):
+        raise ValueError(f"{label} out of range.")
+    return result
+
+
 def generate_synthetic_cash_history(
     start_date: str = "2026-08-26",
     num_days: int = 120,
@@ -160,10 +191,13 @@ def generate_synthetic_cash_history(
     seed: int = 42,
 ) -> pd.DataFrame:
     """Generate 100% synthetic daily treasury inflows, outflows, and balances."""
-    if num_days < 30:
+    if type(num_days) is not int or num_days < 30:
         raise ValueError("num_days must be at least 30.")
+    if type(seed) is not int or seed < 0:
+        raise ValueError("seed must be a nonnegative integer.")
+    initial_balance = _finite(initial_balance, "initial_balance")
     rng = np.random.default_rng(seed)
-    dates = pd.date_range(start=start_date, periods=num_days, freq="D")
+    dates = pd.date_range(start=_calendar(start_date), periods=num_days, freq="D")
     dow = dates.dayofweek.to_numpy()
     is_wknd = dow >= 5
     is_payday = (dates.day == 15) | dates.is_month_end
@@ -205,51 +239,89 @@ def generate_synthetic_cash_history(
 
 def load_and_validate_cash_history(csv_path: str | Path) -> pd.DataFrame:
     """Load daily cash history CSV and validate continuity and roll-forward math."""
+    if not isinstance(csv_path, (str, Path)) or not str(csv_path).strip():
+        raise ValueError("Expected a nonempty CSV path.")
     path = Path(csv_path)
-    if not path.exists():
-        raise FileNotFoundError(f"Cash history CSV not found: {path}")
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        reader = csv.reader(handle, strict=True)
+        headers = next(reader, [])
+        if len(headers) != len(set(headers)) or not set(REQUIRED_COLUMNS) <= set(headers):
+            raise ValueError(
+                "CSV needs unique date, inflows, outflows and closing_balance columns."
+            )
+        rows = []
+        for i, row in enumerate(reader, 2):
+            if len(row) != len(headers):
+                raise ValueError(f"Invalid cash CSV row {i}.")
+            rec = dict(zip(headers, row))
+            for key in ("inflows", "outflows", "closing_balance", "net_cash_flow"):
+                if key in rec:
+                    try:
+                        rec[key] = Decimal(rec[key])
+                    except InvalidOperation as exc:
+                        raise ValueError(f"Invalid {key} at CSV row {i}.") from exc
+            rows.append(rec)
+    return _validate_history(pd.DataFrame(rows, columns=headers))
 
-    df = pd.read_csv(path)
-    missing = [col for col in REQUIRED_COLUMNS if col not in df.columns]
-    if missing:
-        raise ValueError(f"Cash history CSV missing required column(s): {missing}.")
-    if len(df) < 28:
-        raise ValueError(
-            f"At least 28 daily observations are required for seasonal forecasting; got {len(df)}."
-        )
 
-    df = df.copy()
-    df["date"] = pd.to_datetime(df["date"], errors="raise").dt.normalize()
-    if not df["date"].is_monotonic_increasing or not df["date"].is_unique:
+def _validate_history(df, as_of=None):
+    if (
+        not isinstance(df, pd.DataFrame)
+        or not df.columns.is_unique
+        or not set(REQUIRED_COLUMNS) <= set(df.columns)
+    ):
+        raise ValueError("Expected a cash history DataFrame with unique required columns.")
+    dates = []
+    for idx, value in df["date"].items():
+        try:
+            dates.append(_calendar(value))
+        except ValueError as exc:
+            raise ValueError(f"Invalid date at history row {idx}.") from exc
+    dates = pd.DatetimeIndex(dates)
+    if not dates.is_monotonic_increasing or not dates.is_unique:
         raise ValueError("date column must be strictly increasing and unique.")
-
-    diffs = df["date"].diff().dropna()
-    if not (diffs == pd.Timedelta(days=1)).all():
-        raise ValueError("date column must contain consecutive daily calendar dates with no gaps.")
-
-    for col in ("inflows", "outflows", "closing_balance"):
-        vals = pd.to_numeric(df[col], errors="raise").to_numpy(dtype=np.float64)
-        if not np.isfinite(vals).all():
-            raise ValueError(f"Column {col!r} must contain only finite numbers.")
-        df[col] = vals
-
-    if (df["inflows"] < 0.0).any():
-        raise ValueError("inflows must be non-negative.")
-    if (df["outflows"] < 0.0).any():
-        raise ValueError("outflows must be non-negative.")
-
-    # Verify daily balance roll-forward B_t = B_{t-1} + inflows_t - outflows_t.
-    expected_bal = (
-        df["closing_balance"].shift(1) + df["inflows"] - df["outflows"]
-    ).iloc[1:]
-    actual_bal = df["closing_balance"].iloc[1:]
-    max_err = float(np.max(np.abs(actual_bal.to_numpy() - expected_bal.to_numpy())))
-    if max_err > 0.05:
-        raise ValueError(
-            f"Historical closing_balance roll-forward mismatch (max error=${max_err:.2f})."
-        )
-
-    return df.reset_index(drop=True)
+    if as_of is not None:
+        cutoff = _calendar(as_of)
+        if cutoff not in dates:
+            raise ValueError("as_of must match an observed closing date.")
+        df = df.loc[dates <= cutoff]
+        dates = dates[dates <= cutoff]
+    if len(df) < 28:
+        raise ValueError(f"At least 28 daily observations are required; got {len(df)}.")
+    if not ((dates[1:] - dates[:-1]) == pd.Timedelta(days=1)).all():
+        raise ValueError("date column must contain consecutive daily dates.")
+    result = df.copy()
+    result["date"] = dates
+    cents = {}
+    for name in ("inflows", "outflows", "closing_balance", "net_cash_flow"):
+        if name not in df:
+            continue
+        values = []
+        for idx, value in df[name].items():
+            if not isinstance(value, Decimal):
+                value = Decimal(str(_finite(value, f"{name} at history row {idx}")))
+            if not value.is_finite() or abs(value) > Decimal("1e12"):
+                raise ValueError(f"Invalid {name} at history row {idx}.")
+            numerator, denominator = value.as_integer_ratio()
+            cents_value, remainder = divmod(numerator * 100, denominator)
+            if remainder or (name in ("inflows", "outflows") and cents_value < 0):
+                raise ValueError(f"Invalid cent amount for {name} at history row {idx}.")
+            values.append(cents_value)
+        cents[name] = values
+        result[name] = [v / 100 for v in values]
+    prior = None
+    for i, (inflow, outflow, balance) in enumerate(
+        zip(cents["inflows"], cents["outflows"], cents["closing_balance"])
+    ):
+        net = inflow - outflow
+        if "net_cash_flow" in cents and cents["net_cash_flow"][i] != net:
+            raise ValueError(f"net_cash_flow mismatch at history row {df.index[i]}.")
+        if prior is not None and balance != prior + net:
+            raise ValueError(
+                f"Historical closing_balance roll-forward mismatch at row {df.index[i]}."
+            )
+        prior = balance
+    return result.reset_index(drop=True)
 
 
 def fit_component_ts_model(
@@ -257,12 +329,31 @@ def fit_component_ts_model(
     values: np.ndarray,
 ) -> ComponentTSModel:
     """Fit trend + weekday + payday OLS model and stationary AR(1) residuals."""
+    if (
+        not isinstance(dates, pd.DatetimeIndex)
+        or len(dates) < 28
+        or dates.hasnans
+        or dates.tz is not None
+        or not dates.equals(dates.normalize())
+        or not ((dates[1:] - dates[:-1]) == pd.Timedelta(days=1)).all()
+    ):
+        raise ValueError("Fit needs at least 28 consecutive daily dates.")
+    values = np.asarray(values)
+    if (
+        values.dtype.kind not in "iuf"
+        or values.shape != (len(dates),)
+        or not np.isfinite(values).all()
+        or (np.abs(values) > 2e12).any()
+    ):
+        raise ValueError("Fit requires one finite cash value per date within range.")
     n = len(dates)
     t = np.arange(n, dtype=np.float64)
     x = _build_design_matrix(dates, t)
     y = np.asarray(values, dtype=np.float64)
 
-    beta, _, _, _ = np.linalg.lstsq(x, y, rcond=None)
+    beta, _, rank, _ = np.linalg.lstsq(x, y, rcond=None)
+    if rank != x.shape[1]:
+        raise ValueError("Insufficient variation to estimate calendar effects.")
     residuals = y - x @ beta
 
     prev_r = residuals[:-1]
@@ -295,7 +386,7 @@ def _predict_component(
     )
     x_fut = _build_design_matrix(future_dates, future_t)
     steps = np.arange(1, h + 1, dtype=np.float64)
-    ar_component = (model.ar1_phi ** steps) * model.last_residual
+    ar_component = (model.ar1_phi**steps) * model.last_residual
     return np.maximum(0.0, x_fut @ model.beta + ar_component)
 
 
@@ -304,7 +395,7 @@ def _cumulative_ar1_std(phi: float, innovation_std: float, horizon: int) -> np.n
     stds = np.zeros(horizon, dtype=np.float64)
     running_sum_sq = 0.0
     for k in range(1, horizon + 1):
-        coeff = (1.0 - (phi ** k)) / (1.0 - phi)
+        coeff = (1.0 - (phi**k)) / (1.0 - phi)
         running_sum_sq += coeff * coeff
         stds[k - 1] = innovation_std * np.sqrt(running_sum_sq)
     return stds
@@ -313,10 +404,13 @@ def _cumulative_ar1_std(phi: float, innovation_std: float, horizon: int) -> np.n
 def forecast_cash_flows(
     history_df: pd.DataFrame,
     horizon_days: int = 30,
+    *,
+    as_of: str | None = None,
 ) -> BaselineForecast:
     """Forecast daily inflows, outflows, closing balances, and 95% bands."""
-    if isinstance(horizon_days, bool) or not isinstance(horizon_days, int) or horizon_days < 1:
-        raise ValueError(f"horizon_days must be a positive integer; got {horizon_days!r}.")
+    if type(horizon_days) is not int or horizon_days != 30:
+        raise ValueError("horizon_days must be exactly 30 calendar days.")
+    history_df = _validate_history(history_df, as_of)
 
     dates = pd.DatetimeIndex(history_df["date"])
     inflows_hist = history_df["inflows"].to_numpy(dtype=np.float64)
@@ -327,7 +421,9 @@ def forecast_cash_flows(
     outflow_model = fit_component_ts_model(dates, outflows_hist)
     net_model = fit_component_ts_model(dates, inflows_hist - outflows_hist)
 
-    future_dates = pd.date_range(start=dates[-1] + pd.Timedelta(days=1), periods=horizon_days, freq="D")
+    future_dates = pd.date_range(
+        start=dates[-1] + pd.Timedelta(days=1), periods=horizon_days, freq="D"
+    )
     pred_inflows = _predict_component(inflow_model, future_dates)
     pred_outflows = _predict_component(outflow_model, future_dates)
     pred_net = pred_inflows - pred_outflows
@@ -355,17 +451,53 @@ def run_stress_scenarios(
     min_liquidity_buffer: float = 1_000_000.0,
 ) -> list[ScenarioResult]:
     """Evaluate baseline and adverse liquidity stress scenarios over the horizon."""
+    if (
+        not isinstance(baseline, BaselineForecast)
+        or not isinstance(baseline.dates, pd.DatetimeIndex)
+        or len(baseline.dates) != 30
+        or not ((baseline.dates[1:] - baseline.dates[:-1]) == pd.Timedelta(days=1)).all()
+    ):
+        raise ValueError("Expected a baseline with 30 consecutive forecast dates.")
+    for name in ("inflows", "outflows"):
+        values = getattr(baseline, name)
+        if (
+            not isinstance(values, np.ndarray)
+            or values.shape != (30,)
+            or values.dtype.kind not in "iuf"
+            or not np.isfinite(values).all()
+            or (values < 0).any()
+            or (values > 1e100).any()
+        ):
+            raise ValueError(f"Invalid baseline {name}.")
+    _finite(baseline.starting_balance, "starting_balance")
+    _finite(min_liquidity_buffer, "min_liquidity_buffer", 0)
+    if not isinstance(scenarios, Sequence) or not scenarios:
+        raise ValueError("Expected a nonempty scenario sequence.")
     horizon = len(baseline.dates)
     results: list[ScenarioResult] = []
 
+    seen = set()
     for spec in scenarios:
+        if (
+            not isinstance(spec, StressScenarioSpec)
+            or not isinstance(spec.name, str)
+            or not spec.name.strip()
+            or spec.name in seen
+            or not isinstance(spec.label, str)
+            or not spec.label.strip()
+        ):
+            raise ValueError("Scenarios need unique nonblank names and labels.")
+        seen.add(spec.name)
+        for name in ("inflow_multiplier", "outflow_multiplier", "shock_outflow_amount"):
+            _finite(getattr(spec, name), f"{spec.name} {name}", 0)
+        if (spec.shock_day is None and spec.shock_outflow_amount) or (
+            spec.shock_day is not None
+            and (type(spec.shock_day) is not int or not 1 <= spec.shock_day <= horizon)
+        ):
+            raise ValueError(f"Invalid shock_day for {spec.name}.")
         stressed_in = baseline.inflows * spec.inflow_multiplier
         stressed_out = baseline.outflows * spec.outflow_multiplier
         if spec.shock_day is not None and spec.shock_outflow_amount != 0.0:
-            if not (1 <= spec.shock_day <= horizon):
-                raise ValueError(
-                    f"Scenario {spec.name!r} shock_day={spec.shock_day} outside [1, {horizon}]."
-                )
             stressed_out = stressed_out.copy()
             stressed_out[spec.shock_day - 1] += spec.shock_outflow_amount
 
@@ -417,6 +549,22 @@ def plot_cash_forecast(
     history_tail_days: int = 30,
 ) -> Path:
     """Render 30-day cash forecast, 95% confidence band, and stress paths (PNG)."""
+    if type(history_tail_days) is not int or history_tail_days <= 0:
+        raise ValueError("history_tail_days must be a positive integer.")
+    history_df = _validate_history(history_df)
+    if (
+        not isinstance(baseline, BaselineForecast)
+        or not isinstance(scenario_results, Sequence)
+        or not scenario_results
+    ):
+        raise ValueError("Expected a baseline and aligned scenario results.")
+    if any(
+        not isinstance(r, ScenarioResult) or not r.dates.equals(baseline.dates)
+        for r in scenario_results
+    ):
+        raise ValueError("Scenario dates must match forecast dates.")
+    if baseline.dates[0] != history_df["date"].iloc[-1] + pd.Timedelta(days=1):
+        raise ValueError("Forecast must start the day after chart history.")
     out_path = Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -436,7 +584,7 @@ def plot_cash_forecast(
         hist_bals,
         color="#2C3E50",
         linewidth=2.1,
-        label="Historical Balance (last 30d)",
+        label=f"Historical Balance (last {len(tail)}d)",
         zorder=4,
     )
 
